@@ -14,6 +14,12 @@
   // Mercado Livre: revisa as vendas recentes e renova o token a cada 30 minutos.
   "triggers": { "crons": ["*/30 * * * *"] },
   // Mantém as variáveis e segredos criados no painel do Cloudflare a cada deploy.
+  // Endereço próprio no domínio senembi.com (zona na mesma conta Cloudflare).
+  // O endereço *.workers.dev continua funcionando.
+  "workers_dev": true,
+  "routes": [
+    { "pattern": "erp.senembi.com", "custom_domain": true }
+  ],
   "keep_vars": true,
   "observability": { "enabled": true }
 }

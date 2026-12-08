@@ -19,7 +19,7 @@ O banco D1 `erp-senembi` já existe na conta Cloudflare, com as migrações 0001
    - `ERP_SENHA` (**Secret**) com uma senha forte;
    - `ERP_SYNC_TOKEN` (**Secret**) com 24 caracteres ou mais, usado pelo app desktop para sincronizar.
    Sem `ERP_USUARIO` e `ERP_SENHA` o site responde 503 e não mostra nada. Sem `ERP_SYNC_TOKEN` a sincronização fica desligada.
-4. Abra `https://erp-senembi.luiz-almeidaborges.workers.dev`, entre e, em **Informações adicionais → Importar e exportar dados**, escolha o `senembi.db` (`%LOCALAPPDATA%\Senembi\ERP\senembi.db`). Feche o app desktop antes de copiar o arquivo.
+4. Abra `https://erp.senembi.com`, entre e, em **Informações adicionais → Importar e exportar dados**, escolha o `senembi.db` (`%LOCALAPPDATA%\Senembi\ERP\senembi.db`). Feche o app desktop antes de copiar o arquivo.
 
 A cada push na `main` que altere `web/`, o Cloudflare publica de novo. O workflow do EXE continua disparando só por `release-version.txt`.
 
@@ -37,7 +37,7 @@ A cada push na `main` que altere `web/`, o Cloudflare publica de novo. O workflo
 
 ## Sincronização com o app desktop
 
-No app desktop, use **Configurar web** e informe o endereço (`https://erp-senembi.luiz-almeidaborges.workers.dev`), o `ERP_SYNC_TOKEN` e o número do computador (1 no primeiro PC, 2 no segundo, e assim por diante). Depois disso o app sincroniza ao abrir, a cada 5 minutos, ao fechar e pelo botão **Sincronizar**.
+No app desktop, use **Configurar web** e informe o endereço (`https://erp.senembi.com`), o `ERP_SYNC_TOKEN` e o número do computador (1 no primeiro PC, 2 no segundo, e assim por diante). Depois disso o app sincroniza ao abrir, a cada 5 minutos, ao fechar e pelo botão **Sincronizar**.
 
 - **O que vai:** filamentos, materiais, produtos, pedidos, projetos, subtarefas, parâmetros e exclusões.
 - **Mesmo item alterado nos dois lados:** vale a alteração mais recente, comparando o relógio de quem alterou. Mantenha o relógio do PC no automático.
@@ -58,7 +58,7 @@ Página **Mercado Livre** (no celular, em **Mais**). Cada venda **paga** de um a
 
 Configuração (uma vez):
 
-1. developers.mercadolivre.com.br → **Criar aplicação**, logado na conta de vendedor. *URI de redirect* = `https://erp-senembi.luiz-almeidaborges.workers.dev/ml/retorno`; PKCE desligado; escopos de leitura e *offline access*; tópico **Orders → orders_v2**; *URL de notificações* = `https://erp-senembi.luiz-almeidaborges.workers.dev/ml/notificacoes`.
+1. developers.mercadolivre.com.br → **Criar aplicação**, logado na conta de vendedor. *URI de redirect* = `https://erp.senembi.com/ml/retorno`; PKCE desligado; escopos de leitura e *offline access*; tópico **Orders → orders_v2**; *URL de notificações* = `https://erp.senembi.com/ml/notificacoes`.
 2. Cloudflare → Worker `erp-senembi` → **Settings → Variables and Secrets**: `ML_APP_ID` (Text, o App ID) e `ML_CLIENT_SECRET` (Secret, a Secret Key).
 3. No ERP, página Mercado Livre: **Conectar conta** e autorizar.
 

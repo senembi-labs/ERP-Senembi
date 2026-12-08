@@ -756,7 +756,7 @@ class ERP:
     def sync_settings(self):
         d = Dialog(self, 'Sincronização com o ERP web', height=560)
         cfg = self.sync_config
-        form_note(d.content, 'Endereço do ERP no Cloudflare (ex.: https://erp-senembi.SEU-USUARIO.workers.dev) e o token '
+        form_note(d.content, 'Endereço do ERP no Cloudflare (ex.: https://erp.senembi.com) e o token '
                   'criado no segredo ERP_SYNC_TOKEN do Worker. Alterações feitas aqui e na web são trocadas ao abrir, '
                   'a cada 5 minutos, ao fechar e pelo botão Sincronizar; se o mesmo item mudar nos dois lados, '
                   'vale a alteração mais recente.')

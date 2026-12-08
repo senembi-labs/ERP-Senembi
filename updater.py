@@ -12,7 +12,7 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlparse
 
-REPO = 'luizalmeidaborges-design/ERP-Senembi'
+REPO = 'senembi-labs/ERP-Senembi'
 VERSION = re.compile(r'^\d+\.\d+\.\d+$')
 
 
