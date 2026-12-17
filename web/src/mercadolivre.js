@@ -24,6 +24,8 @@ let esquemaPronto = false;
 export async function garantirTabelas(db) {
   if (esquemaPronto) return;
   await db.batch(ESQUEMA.map((s) => db.prepare(s)));
+  // Coluna nova (situação do envio): ALTER falha se já existe, e tudo bem.
+  try { await db.prepare("ALTER TABLE ml_vendas ADD COLUMN envio TEXT NOT NULL DEFAULT ''").run(); } catch { /* já existe */ }
   esquemaPronto = true;
 }
 
@@ -172,6 +174,7 @@ export async function processarVenda(env, db, orderId) {
     await db.prepare('UPDATE ml_vendas SET record_id=?, sem_vinculo=?, baixas=? WHERE order_id=?')
       .bind(recordId, semVinculo.join('; '), JSON.stringify(baixas), orderId).run();
 
+    await db.prepare('UPDATE ml_vendas SET envio=? WHERE order_id=?').bind(await situacaoEnvio(env, db, o), orderId).run();
     return { orderId, recordId, codigo };
   }
 
@@ -186,6 +189,7 @@ export async function processarVenda(env, db, orderId) {
       .bind(b.qty, b.id));
     if (antes.record_id) stmts.push(db.prepare("UPDATE records SET status='Cancelado' WHERE id=? AND kind='orders'").bind(antes.record_id));
     if (stmts.length) await db.batch(stmts);
+    await db.prepare("UPDATE ml_vendas SET envio='cancelado' WHERE order_id=?").bind(orderId).run();
     return { orderId, cancelada: true };
   }
 
@@ -193,6 +197,7 @@ export async function processarVenda(env, db, orderId) {
   await db.prepare(`INSERT INTO ml_vendas(order_id,status,comprador,resumo,total,tarifa,criado_em,atualizado_em) VALUES (?,?,?,?,?,?,?,?)
     ON CONFLICT(order_id) DO UPDATE SET status=excluded.status, atualizado_em=excluded.atualizado_em`)
     .bind(orderId, o.status || '', comprador, resumo, total, tarifa, o.date_created || '', agora).run();
+  await db.prepare('UPDATE ml_vendas SET envio=? WHERE order_id=?').bind(await situacaoEnvio(env, db, o), orderId).run();
   return null;
 }
 
@@ -206,12 +211,49 @@ function dadosVenda(o) {
   };
 }
 
+// ---------- envio ----------
+// Situação do envio da venda: pendente, enviado, entregue, não entregue ou cancelado.
+const ENVIO = { pending: 'pendente', handling: 'pendente', ready_to_ship: 'pendente', shipped: 'enviado',
+  delivered: 'entregue', not_delivered: 'nao_entregue', cancelled: 'cancelado' };
+const ENVIO_FINAL = new Set(['entregue', 'cancelado', 'nao_entregue', 'sem_envio']);
+async function situacaoEnvio(env, db, o) {
+  if (CANCELADAS.has(o.status)) return 'cancelado';
+  if ((o.tags || []).includes('delivered')) return 'entregue';
+  const id = o.shipping?.id;
+  if (!id) return o.status === 'paid' ? 'sem_envio' : '';
+  try {
+    const { data } = await ml(env, db, `/shipments/${id}`);
+    return ENVIO[data.status] || 'pendente';
+  } catch (e) { console.error('ML envio', id, e); return ''; }
+}
+
+// Atualiza o envio das vendas recentes que ainda não terminaram (poucas por vez, para não estourar o limite de chamadas).
+export async function atualizarEnvios(env, db, max = 10) {
+  await garantirTabelas(db);
+  const de = new Date(Date.now() - 60 * 86400000).toISOString();
+  const { results } = await db.prepare(`SELECT order_id FROM ml_vendas WHERE criado_em >= ? AND status NOT IN ('cancelled','invalid')
+    AND envio NOT IN ('entregue','cancelado','nao_entregue','sem_envio') ORDER BY atualizado_em LIMIT ?`).bind(de, max).all();
+  let n = 0;
+  for (const r of results) {
+    try {
+      const { data: o } = await ml(env, db, `/orders/${r.order_id}`);
+      const envio = await situacaoEnvio(env, db, o);
+      await db.prepare('UPDATE ml_vendas SET envio=?, status=?, atualizado_em=? WHERE order_id=?').bind(envio, o.status || '', Date.now(), r.order_id).run();
+      n++;
+    } catch (e) { console.error('ML envio', r.order_id, e); }
+  }
+  return n;
+}
+
 // Venda antiga (antes da ligação): grava só para consulta na lista; nunca baixa estoque.
-async function registrarHistorico(db, o) {
+async function registrarHistorico(db, o, envio = '') {
   const d = dadosVenda(o);
-  await db.prepare(`INSERT INTO ml_vendas(order_id,status,comprador,resumo,total,tarifa,criado_em,atualizado_em) VALUES (?,?,?,?,?,?,?,?)
-    ON CONFLICT(order_id) DO UPDATE SET status=excluded.status, atualizado_em=excluded.atualizado_em WHERE ml_vendas.baixado=0`)
-    .bind(String(o.id), o.status || '', d.comprador, d.resumo, d.total, d.tarifa, o.date_created || '', Date.now()).run();
+  if (!envio && CANCELADAS.has(o.status)) envio = 'cancelado';
+  if (!envio && (o.tags || []).includes('delivered')) envio = 'entregue';
+  await db.prepare(`INSERT INTO ml_vendas(order_id,status,comprador,resumo,total,tarifa,criado_em,atualizado_em,envio) VALUES (?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(order_id) DO UPDATE SET status=excluded.status, atualizado_em=excluded.atualizado_em,
+      envio=CASE WHEN excluded.envio<>'' THEN excluded.envio ELSE ml_vendas.envio END WHERE ml_vendas.baixado=0`)
+    .bind(String(o.id), o.status || '', d.comprador, d.resumo, d.total, d.tarifa, o.date_created || '', Date.now(), envio).run();
 }
 
 // Traz uma vez as vendas dos últimos `dias` antes da ligação, para a lista não começar vazia.
@@ -243,6 +285,7 @@ export async function buscarVendasRecentes(env, db, dias = 3) {
   if (!auth) return { revisadas: 0, novas: 0 };
   let historico = 0;
   try { historico = await importarHistorico(env, db); } catch (e) { console.error('ML histórico', e); }
+  try { await atualizarEnvios(env, db); } catch (e) { console.error('ML envios', e); }
   const de = new Date(Math.max(Date.now() - dias * 86400000, new Date(auth.desde || 0).getTime())).toISOString();
   const { data } = await ml(env, db, `/orders/search?seller=${auth.user_id}&order.date_created.from=${encodeURIComponent(de)}&sort=date_desc&limit=50`);
   let novas = 0;

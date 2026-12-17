@@ -44,6 +44,8 @@ function mockFetch(orders, sent) {
     if (u.endsWith('/oauth/token')) return res({ access_token: 'novo', refresh_token: 'r2', expires_in: 21600, user_id: SELLER });
     const m = u.match(/\/orders\/(\d+)$/);
     if (m) return orders[m[1]] ? res(orders[m[1]]) : res({ message: 'not found' }, 404);
+    const sh = u.match(/\/shipments\/(\d+)$/);
+    if (sh) return res({ id: Number(sh[1]), status: sh[1] === '1' ? 'shipped' : 'ready_to_ship' });
     if (u.includes('/orders/search')) return res({ results: Object.values(orders), paging: { total: Object.keys(orders).length } });
     throw new Error('fetch inesperado: ' + u);
   };
@@ -169,6 +171,17 @@ test('endereço workers.dev manda o navegador para o domínio oficial', async ()
   assert.equal(r.headers.get('Location'), 'https://erp.senembi.com/ml/conectar?a=1');
   const api = await worker.fetch(new Request('https://erp-senembi.x.workers.dev/api/estado'), env(db), ctx);
   assert.equal(api.status, 401);
+});
+
+test('guarda a situação do envio', async () => {
+  const { db } = await preparar();
+  const item = [{ item: { id: 'MLB1110001' }, quantity: 1, unit_price: 30 }];
+  const orders = { 20: venda(20, 'paid', item, { shipping: { id: 1 } }), 21: venda(21, 'paid', item, { shipping: { id: 2 } }),
+    22: venda(22, 'paid', item, { tags: ['paid', 'delivered'], shipping: { id: 3 } }) };
+  mockFetch(orders, []);
+  for (const id of ['20', '21', '22']) await ML.processarVenda(env(db), db, id);
+  const env_ = Object.fromEntries((await db.prepare('SELECT order_id, envio FROM ml_vendas').all()).results.map((r) => [r.order_id, r.envio]));
+  assert.deepEqual(env_, { 20: 'enviado', 21: 'pendente', 22: 'entregue' });
 });
 
 test('token vencido é renovado antes de consultar', async () => {

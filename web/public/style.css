@@ -168,3 +168,40 @@ dialog::backdrop { background: rgba(8, 20, 17, .55); }
 .gear[aria-expanded="true"]{background:var(--green);color:var(--green-ink)}
 .gear.alerta::after{content:"";position:absolute;top:5px;right:5px;width:9px;height:9px;border-radius:50%;background:#e0533d}
 .gear{position:relative}
+/* Tabela de vendas compacta */
+.vendas-tab table{min-width:0;font-size:13px}
+.vendas-tab th,.vendas-tab td{padding:7px 8px}
+.vendas-tab td.data,.vendas-tab td.nw,.vendas-tab th{white-space:nowrap}
+.vendas-tab .item{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.vendas-tab td.col-item{min-width:110px}
+.vendas-tab td.col-comp{max-width:110px}
+.envio{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:700;background:var(--soft)}
+.envio.enviado,.envio.entregue{background:var(--mint);color:var(--green)}
+.envio.pendente{background:#fff1d6;color:#8a5a00}
+.envio.cancelado,.envio.nao_entregue{background:var(--danger-bg);color:var(--danger-ink)}
+@media (prefers-color-scheme: dark){.envio.pendente{background:#3a2e12;color:#f2c86b}}
+.vendas-tab td.col-comp .item{display:block;white-space:nowrap;text-overflow:ellipsis;max-width:84px}
+@media (max-width:600px){
+  .vendas-tab table{font-size:12px}
+  .vendas-tab th,.vendas-tab td{padding:6px 5px}
+  .vendas-tab td.col-item{min-width:88px}
+  .envio{padding:1px 6px;font-size:11px}
+  .panel.vendas-panel{padding-left:10px;padding-right:10px}
+}
+.vendas-tab .hora{display:block;color:var(--muted);font-size:.85em}
+@media (max-width:600px){
+  .vendas-tab table{font-size:11.5px}
+  .vendas-tab th,.vendas-tab td{padding:6px 4px}
+  .vendas-tab th:first-child,.vendas-tab td:first-child{padding-left:8px}
+  .vendas-tab th:last-child,.vendas-tab td:last-child{padding-right:8px}
+  .vendas-tab td.col-item{min-width:72px}
+  .vendas-tab .item{-webkit-line-clamp:3}
+  .vendas-tab td.col-comp .item{max-width:62px}
+}
+/* Item e comprador em uma linha só, cortando com reticências */
+.vendas-tab td.col-item .item{display:block;white-space:nowrap;text-overflow:ellipsis;max-width:180px}
+@media (max-width:600px){ .vendas-tab td.col-item{min-width:0} .vendas-tab td.col-item .item{max-width:78px} .vendas-tab td.col-comp .item{max-width:58px} }
+@media (max-width:600px){ .vendas-tab td.col-item .item{max-width:70px} .main .panel.vendas-panel, .panel.vendas-panel{padding:14px 8px} }
+/* Item: no máximo duas linhas, cortando o resto */
+.vendas-tab td.col-item .item{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;overflow:hidden;max-width:200px}
+@media (max-width:600px){ .vendas-tab td.col-item .item{max-width:84px;-webkit-line-clamp:2} }

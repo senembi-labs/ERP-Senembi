@@ -471,6 +471,7 @@ const CANAIS = {
         : h('p', { class: 'muted' }, 'Crie o app em developers.mercadolivre.com.br e grave ML_APP_ID e ML_CLIENT_SECRET no Cloudflare.'),
       h('p', { class: 'muted' }, 'URI de redirect do app:'), copiar(st.retorno),
       h('p', { class: 'muted' }, 'URL de notificações (tópico Orders → orders_v2):'), copiar(st.notificacoes)],
+    envio: (v) => v.envio || '',
     conta: (c) => `Conectada: ${c.apelido || c.user_id}.`,
     entrar: 'Entre com a conta do Mercado Livre e autorize o app.',
   },
@@ -484,6 +485,9 @@ const CANAIS = {
         : h('p', { class: 'muted' }, 'Crie o app "Seller In-House System" em open.shopee.com (exige loja em CNPJ) e grave SHOPEE_PARTNER_ID e SHOPEE_PARTNER_KEY no Cloudflare.'),
       h('p', { class: 'muted' }, 'Domínio de redirect (Live Redirect URL Domain):'), copiar(st.dominio),
       h('p', { class: 'muted' }, 'Callback do Push Mechanism (ligue Order Status Push):'), copiar(st.notificacoes)],
+    envio: (v) => ({ UNPAID: '', READY_TO_SHIP: 'pendente', PROCESSED: 'pendente', RETRY_SHIP: 'pendente', INVOICE_PENDING: 'pendente',
+      PENDING_INVOICE: 'pendente', SHIPPED: 'enviado', TO_CONFIRM_RECEIVE: 'entregue', COMPLETED: 'entregue', TO_RETURN: 'nao_entregue',
+      IN_CANCEL: 'pendente', CANCELLED: 'cancelado' })[v.status] || '',
     conta: (c) => `Conectada: ${c.loja || 'loja ' + c.shop_id}.${c.revogada ? ' A loja cancelou a autorização: conecte de novo.' : ''}${c.expira ? ` Autorização vale até ${new Date(c.expira).toLocaleDateString('pt-BR')}.` : ''}`,
     entrar: 'Entre com a conta de vendedor da Shopee e autorize o app.',
   },
@@ -491,6 +495,7 @@ const CANAIS = {
 const copiar = (txt) => h('div', { class: 'ml-url' }, h('code', {}, txt),
   h('button', { class: 'btn small', type: 'button', onclick: () => navigator.clipboard.writeText(txt).then(() => toast('Copiado.')) }, 'Copiar'));
 let canalAtual = localStorage.getItem('vendas_canal') === 'shopee' ? 'shopee' : 'ml';
+const ENVIO_TXT = { pendente: 'Pendente', enviado: 'Enviado', entregue: 'Entregue', nao_entregue: 'Não entregue', cancelado: 'Cancelado', sem_envio: 'Sem envio' };
 let ligacaoAberta = null; // null = automático (abre só se faltar algo na ligação)
 const GEAR = '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>';
 
@@ -536,14 +541,18 @@ async function canalPage(body, k, gear) {
   gear.classList.toggle('alerta', !completo);
   passos.hidden = !aberta;
 
-  const vendas = h('div', { class: 'panel' }, h('div', { class: 'bar' }, h('h2', {}, 'Últimas vendas'),
+  const vendas = h('div', { class: 'panel vendas-panel' }, h('div', { class: 'bar' }, h('h2', {}, 'Últimas vendas'),
     st.conta ? act('Buscar vendas agora', async () => { const r = await api(`${c.api}/buscar`, 'POST'); render(); return `${r.revisadas} vendas revisadas, ${r.novas} novas.`; }) : null),
-  table([
-    ['Data', (v) => (v.criado_em ? new Date(v.criado_em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '')],
-    ['Venda', c.venda], ['Comprador', (v) => v.comprador], ['Itens', (v) => v.resumo],
-    ['Total', (v) => money(v.total), 'num'], ['Situação', (v) => c.status[v.status] || v.status],
-    ['Pedido ERP', (v) => v.pedido || (v.sem_vinculo ? '⚠️ sem vínculo'
-      : (st.conta?.desde && v.criado_em && new Date(v.criado_em) < new Date(st.conta.desde) ? 'antes da ligação' : ''))]], st.vendas));
+  h('div', { class: 'vendas-tab' }, table([
+    ['Data', (v) => { if (!v.criado_em) return ''; const d = new Date(v.criado_em);
+      return h('span', {}, d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }),
+        h('small', { class: 'hora' }, d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))); }, 'data'],
+    ['Item', (v) => h('span', { class: 'item', title: v.resumo }, String(v.resumo || '').replace(/(^|, )1× /g, '$1'),
+      v.sem_vinculo ? h('span', { class: 'aviso', title: 'Anúncio sem produto vinculado: não baixou estoque' }, ' ⚠️') : null), 'col-item'],
+    ['Comprador', (v) => h('span', { class: 'item', title: v.comprador }, v.comprador), 'col-comp'],
+    ['Situação', (v) => c.status[v.status] || v.status, 'nw'],
+    ['Envio', (v) => { const e = c.envio(v); return e ? h('span', { class: 'envio ' + e }, ENVIO_TXT[e] || e) : '—'; }, 'nw'],
+    ['R$', (v) => Number(v.total || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), 'num']], st.vendas)));
   body.replaceChildren(passos, vendas,
     h('p', { class: 'muted' }, `A lista mostra também as vendas dos últimos 60 dias anteriores à ligação, só para consulta. Só vendas pagas depois da ligação criam pedido e baixam estoque; se a venda for cancelada, o estoque volta e o pedido fica Cancelado. O ERP também revisa as vendas a cada 30 minutos, caso algum aviso ${c.de} se perca.`));
 }
