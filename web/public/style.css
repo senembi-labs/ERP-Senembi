@@ -222,3 +222,12 @@ dialog::backdrop { background: rgba(8, 20, 17, .55); }
 .top-item{flex:none;max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:var(--soft);border-radius:999px;padding:5px 12px;font-size:13px}
 .top-item b{color:var(--green)}
 @media (max-width:600px){ .fat-mes{padding:8px} .fat-mes strong{font-size:14px} }
+
+/* Tabela de vendas sem a coluna Situação: Item ganha a largura que sobrou; Status quebra em 2 linhas se preciso. */
+.envio.pagamento{background:#e8eefc;color:#3550a8}
+@media (prefers-color-scheme: dark){.envio.pagamento{background:#1f2a4a;color:#9fb4f2}}
+.vendas-tab td.col-status{white-space:normal;max-width:120px}
+.vendas-tab td.col-status .envio{display:inline-block;line-height:1.25}
+.vendas-tab td.col-item .item{max-width:280px}
+@media (max-width:600px){ .vendas-tab td.col-item{min-width:0} .vendas-tab td.col-item .item{max-width:118px} .vendas-tab td.col-status{max-width:84px} }
+@media (max-width:380px){ .vendas-tab td.col-item .item{max-width:96px} }

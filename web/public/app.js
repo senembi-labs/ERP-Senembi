@@ -495,6 +495,15 @@ const CANAIS = {
 const copiar = (txt) => h('div', { class: 'ml-url' }, h('code', {}, txt),
   h('button', { class: 'btn small', type: 'button', onclick: () => navigator.clipboard.writeText(txt).then(() => toast('Copiado.')) }, 'Copiar'));
 let canalAtual = localStorage.getItem('vendas_canal') === 'shopee' ? 'shopee' : 'ml';
+// Coluna Status: situação do envio; venda ainda não paga mostra o pagamento (ex.: Aguardando pagamento).
+const NAO_PAGAS = new Set(['payment_required', 'payment_in_process', 'partially_paid', 'UNPAID']);
+const CANCELADAS = new Set(['cancelled', 'invalid', 'pending_cancel', 'CANCELLED', 'IN_CANCEL']);
+function statusVenda(c, v) {
+  if (CANCELADAS.has(v.status)) return h('span', { class: 'envio cancelado' }, c.status[v.status] || 'Cancelada');
+  if (NAO_PAGAS.has(v.status)) return h('span', { class: 'envio pagamento' }, c.status[v.status] || v.status);
+  const e = c.envio(v);
+  return e ? h('span', { class: 'envio ' + e }, ENVIO_TXT[e] || e) : '—';
+}
 const ENVIO_TXT = { pendente: 'Pendente', enviado: 'Enviado', entregue: 'Entregue', nao_entregue: 'Não entregue', cancelado: 'Cancelado', sem_envio: 'Sem envio' };
 let ligacaoAberta = null; // null = automático (abre só se faltar algo na ligação)
 const GEAR = '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>';
@@ -550,8 +559,7 @@ async function canalPage(body, k, gear) {
     ['Item', (v) => h('span', { class: 'item', title: v.resumo }, String(v.resumo || '').replace(/(^|, )1× /g, '$1'),
       v.sem_vinculo ? h('span', { class: 'aviso', title: 'Anúncio sem produto vinculado: não baixou estoque' }, ' ⚠️') : null), 'col-item'],
     ['Comprador', (v) => h('span', { class: 'item', title: v.comprador }, v.comprador), 'col-comp'],
-    ['Situação', (v) => c.status[v.status] || v.status, 'nw'],
-    ['Envio', (v) => { const e = c.envio(v); return e ? h('span', { class: 'envio ' + e }, ENVIO_TXT[e] || e) : '—'; }, 'nw'],
+    ['Status', (v) => statusVenda(c, v), 'col-status'],
     ['R$', (v) => { const n = (x) => Number(x || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       return h('span', { title: `Venda R$ ${n(v.total)} · recebido R$ ${n(recebido(v))}` }, n(recebido(v))); }, 'num']], st.vendas)));
   const fmt = (n) => Number(n || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
