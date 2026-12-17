@@ -218,7 +218,7 @@ function product(old) {
     field('Estoque (unidades prontas)', input('stock', g('stock', 0), { inputmode: 'numeric' })),
     field('Anúncios do Mercado Livre (MLB…, separados por vírgula)', input('ml_items', (g('ml_items', []) || []).join(', '), { placeholder: 'MLB1234567890' })),
     field('Anúncios da Shopee (número ou link, separados por vírgula)', input('shopee_items', (g('shopee_items', []) || []).join(', '), { placeholder: '23456789012' })),
-    h('p', { class: 'note full' }, 'Cada venda paga de um anúncio vinculado cria um pedido e baixa o estoque. Também vincula sozinho quando o SKU do anúncio é o código do produto (ex.: ' + (old?.code || 'PRD-00001') + '). Para vincular escolhendo da lista, use a página Vendas.'),
+    h('p', { class: 'note full' }, 'Cada venda paga de um anúncio vinculado cria um pedido e baixa o estoque. Também vincula sozinho quando o SKU do anúncio é o código do produto (ex.: ' + (old?.code || 'PRD-00001') + ').'),
     section('Prévia do orçamento'), quote);
   openDialog('Produto' + (old ? ` · ${old.code}` : ''), body, {
     onSave: () => saveRecord('products', old, collect()),
@@ -473,7 +473,6 @@ const CANAIS = {
       h('p', { class: 'muted' }, 'URL de notificações (tópico Orders → orders_v2):'), copiar(st.notificacoes)],
     conta: (c) => `Conectada: ${c.apelido || c.user_id}.`,
     entrar: 'Entre com a conta do Mercado Livre e autorize o app.',
-    sku: (a) => a.seller_custom_field,
   },
   shopee: {
     nome: 'Shopee', de: 'da Shopee', api: '/api/shopee', conectar: '/shopee/conectar', campo: 'shopee_items', venda: (v) => v.order_id,
@@ -487,7 +486,6 @@ const CANAIS = {
       h('p', { class: 'muted' }, 'Callback do Push Mechanism (ligue Order Status Push):'), copiar(st.notificacoes)],
     conta: (c) => `Conectada: ${c.loja || 'loja ' + c.shop_id}.${c.revogada ? ' A loja cancelou a autorização: conecte de novo.' : ''}${c.expira ? ` Autorização vale até ${new Date(c.expira).toLocaleDateString('pt-BR')}.` : ''}`,
     entrar: 'Entre com a conta de vendedor da Shopee e autorize o app.',
-    sku: (a) => a.sku,
   },
 };
 const copiar = (txt) => h('div', { class: 'ml-url' }, h('code', {}, txt),
@@ -525,31 +523,6 @@ async function canalPage(body, k) {
         st.configurado ? h('a', { class: 'btn' + (st.conta ? '' : ' primary'), href: c.conectar }, st.conta ? 'Conectar de novo' : 'Conectar conta') : null,
         st.conta ? act('Desconectar', async () => { if (!confirm(`Desconectar a conta ${c.de}?`)) return; await api(`${c.api}/desconectar`, 'POST'); render(); return 'Conta desconectada.'; }, 'btn danger') : null))));
 
-  const vincBox = h('div', {}, h('p', { class: 'muted' }, 'Clique em Carregar anúncios para ver os anúncios ativos e escolher o produto de cada um.'));
-  async function carregarAnuncios() {
-    const lista = await api(`${c.api}/anuncios`);
-    const dono = (id) => state.products.find((p) => (p[c.campo] || []).includes(id)) || null;
-    vincBox.replaceChildren(table([
-      ['Anúncio', (a) => h('a', { href: a.permalink, target: '_blank', rel: 'noopener noreferrer' }, a.id)],
-      ['Título', (a) => a.title],
-      ['Preço', (a) => (a.price == null ? '' : money(a.price)), 'num'],
-      ['Disponível', (a) => a.available_quantity ?? '', 'num'],
-      ['Produto do ERP', (a) => {
-        const sku = String(c.sku(a) || '').toUpperCase();
-        const atual = dono(a.id);
-        const porSku = !atual && sku && state.products.find((p) => p.code.toUpperCase() === sku);
-        const sel = h('select', { 'aria-label': `Produto do anúncio ${a.id}`, onchange: async () => {
-          try { await api(`${c.api}/vinculo`, 'PUT', { item_id: a.id, product_id: sel.value || null }); await reload(); toast('Vínculo salvo.'); }
-          catch (e) { toast(e.message); }
-        } }, h('option', { value: '' }, porSku ? `(pelo SKU: ${porSku.code})` : '— sem vínculo —'),
-          state.products.map((p) => h('option', { value: p.id, selected: atual?.id === p.id }, `${p.code} · ${p.name} (estoque ${p.stock ?? 0})`)));
-        return sel;
-      }]], lista));
-    return lista.length ? '' : 'Nenhum anúncio ativo.';
-  }
-  const anunciosPanel = h('div', { class: 'panel' }, h('h2', {}, 'Anúncios e produtos'),
-    st.conta ? act('Carregar anúncios', carregarAnuncios) : h('p', { class: 'muted' }, 'Conecte a conta para listar os anúncios.'), vincBox);
-
   const vendas = h('div', { class: 'panel' }, h('div', { class: 'bar' }, h('h2', {}, 'Últimas vendas'),
     st.conta ? act('Buscar vendas agora', async () => { const r = await api(`${c.api}/buscar`, 'POST'); render(); return `${r.revisadas} vendas revisadas, ${r.novas} novas.`; }) : null),
   table([
@@ -557,7 +530,7 @@ async function canalPage(body, k) {
     ['Venda', c.venda], ['Comprador', (v) => v.comprador], ['Itens', (v) => v.resumo],
     ['Total', (v) => money(v.total), 'num'], ['Situação', (v) => c.status[v.status] || v.status],
     ['Pedido ERP', (v) => v.pedido || (v.sem_vinculo ? '⚠️ sem vínculo' : '')]], st.vendas));
-  body.replaceChildren(passos, anunciosPanel, vendas,
+  body.replaceChildren(passos, vendas,
     h('p', { class: 'muted' }, `Só vendas pagas criam pedido e baixam estoque; se a venda for cancelada, o estoque volta e o pedido fica Cancelado. O ERP também revisa as vendas a cada 30 minutos, caso algum aviso ${c.de} se perca.`));
 }
 
