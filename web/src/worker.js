@@ -183,10 +183,13 @@ async function mercadoLivre(request, env, ctx, url) {
   if (url.pathname === '/ml/conectar') {
     const exp = String(Date.now() + 15 * 60000);
     const state = `${exp}.${await hmac(env, 'ml:' + exp)}`;
-    return new Response(null, { status: 303, headers: { Location: ML.urlAutorizacao(env, url.origin, state), 'Cache-Control': 'no-store' } });
+    // PKCE sem guardar nada: o code_verifier é derivado do state assinado e refeito no retorno.
+    const desafio = b64url(await crypto.subtle.digest('SHA-256', enc.encode(await hmac(env, 'mlpkce:' + state))));
+    return new Response(null, { status: 303, headers: { Location: ML.urlAutorizacao(env, url.origin, state, desafio), 'Cache-Control': 'no-store' } });
   }
   if (url.pathname === '/ml/retorno') {
-    const [exp, sig] = String(url.searchParams.get('state') || '').split('.');
+    const state = String(url.searchParams.get('state') || '');
+    const [exp, sig] = state.split('.');
     if (!exp || !sig || !(Number(exp) > Date.now()) || !(await iguais(sig, await hmac(env, 'ml:' + exp)))) {
       return new Response('Pedido de conexão expirado ou inválido. Volte ao ERP e clique em Conectar de novo.', { status: 400 });
     }
@@ -194,7 +197,7 @@ async function mercadoLivre(request, env, ctx, url) {
     if (!code) return new Response(`O Mercado Livre não autorizou: ${url.searchParams.get('error') || 'sem código'}`, { status: 400 });
     try {
       await ML.garantirTabelas(env.DB);
-      await ML.concluirLogin(env, env.DB, code, url.origin);
+      await ML.concluirLogin(env, env.DB, code, url.origin, await hmac(env, 'mlpkce:' + state));
     } catch (e) {
       console.error(e);
       return new Response(`Não foi possível conectar: ${e.message}`, { status: 502 });

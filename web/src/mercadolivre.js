@@ -53,8 +53,10 @@ export function acharProduto(produtos, item) {
 }
 
 // ---------- OAuth ----------
-export function urlAutorizacao(env, origem, state) {
-  const q = new URLSearchParams({ response_type: 'code', client_id: env.ML_APP_ID, redirect_uri: `${origem}/ml/retorno`, state });
+// PKCE (S256): o app no DevCenter tem "PKCE necessário" ligado; o verifier é derivado do state no worker.
+export function urlAutorizacao(env, origem, state, codeChallenge) {
+  const q = new URLSearchParams({ response_type: 'code', client_id: env.ML_APP_ID, redirect_uri: `${origem}/ml/retorno`, state,
+    code_challenge: codeChallenge, code_challenge_method: 'S256' });
   return `${AUTH}?${q}`;
 }
 
@@ -72,8 +74,8 @@ async function pedirToken(env, campos) {
     expires_at: Date.now() + (Number(data.expires_in) || 21600) * 1000 };
 }
 
-export async function concluirLogin(env, db, code, origem) {
-  const tok = await pedirToken(env, { grant_type: 'authorization_code', code, redirect_uri: `${origem}/ml/retorno` });
+export async function concluirLogin(env, db, code, origem, codeVerifier) {
+  const tok = await pedirToken(env, { grant_type: 'authorization_code', code, redirect_uri: `${origem}/ml/retorno`, code_verifier: codeVerifier });
   const antigo = await ler(db, 'ml_auth');
   const me = await fetch(`${API}/users/me`, { headers: { Authorization: `Bearer ${tok.access_token}` } }).then((r) => r.json()).catch(() => ({}));
   // Vendas anteriores à primeira conexão não geram pedido nem baixa de estoque (seriam histórico).
