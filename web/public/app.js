@@ -553,8 +553,16 @@ async function canalPage(body, k, gear) {
     ['Situação', (v) => c.status[v.status] || v.status, 'nw'],
     ['Envio', (v) => { const e = c.envio(v); return e ? h('span', { class: 'envio ' + e }, ENVIO_TXT[e] || e) : '—'; }, 'nw'],
     ['R$', (v) => Number(v.total || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), 'num']], st.vendas)));
-  body.replaceChildren(passos, vendas,
-    h('p', { class: 'muted' }, `A lista mostra também as vendas dos últimos 60 dias anteriores à ligação, só para consulta. Só vendas pagas depois da ligação criam pedido e baixam estoque; se a venda for cancelada, o estoque volta e o pedido fica Cancelado. O ERP também revisa as vendas a cada 30 minutos, caso algum aviso ${c.de} se perca.`));
+  const fmt = (n) => Number(n || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const resumo = h('div', { class: 'panel vendas-panel' }, h('h2', {}, 'Faturamento'),
+    h('div', { class: 'fat-meses' }, (st.faturamento || []).map((m, i, l) => h('div', { class: 'fat-mes' + (i === l.length - 1 ? ' atual' : '') },
+      h('span', { class: 'fat-nome' }, m.mes), h('strong', {}, fmt(m.total)),
+      h('span', { class: 'fat-qtd' }, `${m.vendas} ${m.vendas === 1 ? 'venda' : 'vendas'}`)))),
+    h('h3', { class: 'fat-sub' }, 'Mais vendidos'),
+    (st.mais_vendidos || []).length
+      ? h('div', { class: 'top-itens' }, st.mais_vendidos.map((x) => h('span', { class: 'top-item', title: x.nome }, h('b', {}, `${x.qtd}×`), ' ', x.nome)))
+      : h('p', { class: 'muted' }, 'Sem vendas nos últimos 3 meses.'));
+  body.replaceChildren(passos, vendas, resumo);
 }
 
 const title = (k) => PAGES.find(([key]) => key === k)[1];

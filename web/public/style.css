@@ -205,3 +205,15 @@ dialog::backdrop { background: rgba(8, 20, 17, .55); }
 /* Item: no máximo duas linhas, cortando o resto */
 .vendas-tab td.col-item .item{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;overflow:hidden;max-width:200px}
 @media (max-width:600px){ .vendas-tab td.col-item .item{max-width:84px;-webkit-line-clamp:2} }
+/* Faturamento e mais vendidos */
+.fat-meses{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.fat-mes{background:var(--field);border:1px solid var(--border);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.fat-mes.atual{border-color:var(--green)}
+.fat-nome{font-size:13px;color:var(--muted)}
+.fat-mes strong{font-size:16px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fat-qtd{font-size:12px;color:var(--muted)}
+.fat-sub{margin:16px 0 8px;font-size:15px}
+.top-itens{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
+.top-item{flex:none;max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:var(--soft);border-radius:999px;padding:5px 12px;font-size:13px}
+.top-item b{color:var(--green)}
+@media (max-width:600px){ .fat-mes{padding:8px} .fat-mes strong{font-size:14px} }

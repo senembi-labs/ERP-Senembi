@@ -6,6 +6,7 @@
 // https://openplatform.sandbox.test-stable.shopee.sg).
 // Tokens e estado ficam nas tabelas `integracoes` e `shopee_vendas` do D1, fora da sincronização com o desktop.
 import { amount, normalizeShopeeItems, Store, UserError } from './core.js';
+import { resumoVendas } from './vendas.js';
 
 const HOST_PADRAO = 'https://openplatform.shopee.com.br';
 // Pagamento confirmado: cria o pedido e baixa o estoque.
@@ -296,6 +297,7 @@ export async function estado(env, db, origem) {
       expira: auth.expira_autorizacao ? new Date(auth.expira_autorizacao * 1000).toISOString() : null } : null,
     dominio: new URL(origem).host, retorno: `${origem}/shopee/retorno`, notificacoes: `${origem}/shopee/notificacoes`,
     vendas: results.map((v) => ({ ...v, baixas: undefined })),
+    ...(await resumoVendas(db, 'shopee_vendas', ['CANCELLED', 'IN_CANCEL', 'UNPAID'])),
   };
 }
 

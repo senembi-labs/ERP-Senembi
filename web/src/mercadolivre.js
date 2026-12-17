@@ -5,6 +5,7 @@
 // Tokens e estado ficam nas tabelas `integracoes` e `ml_vendas` do D1, que NÃO entram na sincronização
 // com o app desktop (só o pedido criado e o estoque do produto, que estão em `records`, sincronizam).
 import { amount, normalizeMlItems, Store, UserError } from './core.js';
+import { mesesRecentes, resumoVendas } from './vendas.js';
 
 const API = 'https://api.mercadolibre.com';
 const AUTH = 'https://auth.mercadolivre.com.br/authorization';
@@ -262,9 +263,12 @@ export async function importarHistorico(env, db, dias = 60) {
   await garantirTabelas(db);
   const auth = await tokenValido(env, db);
   if (!auth || !auth.desde) return 0;
+  // Desde o início do mês retrasado (para o faturamento dos 3 meses) ou `dias` antes da ligação, o que vier antes.
+  const m0 = mesesRecentes()[0].chave;
+  const inicioMes = Date.UTC(Number(m0.slice(0, 4)), Number(m0.slice(5)) - 1, 1) + 3 * 3600000;
+  const de = new Date(Math.min(inicioMes, new Date(auth.desde).getTime() - dias * 86400000)).toISOString();
   const feito = await ler(db, 'ml_historico');
-  if (feito && feito.desde === auth.desde) return 0;
-  const de = new Date(new Date(auth.desde).getTime() - dias * 86400000).toISOString();
+  if (feito && feito.desde === auth.desde && feito.de && feito.de <= de) return 0;
   let total = 0;
   for (let offset = 0; offset < 1000; offset += 50) {
     const { data } = await ml(env, db, `/orders/search?seller=${auth.user_id}&order.date_created.from=${encodeURIComponent(de)}`
@@ -274,7 +278,7 @@ export async function importarHistorico(env, db, dias = 60) {
     total += lista.length;
     if (lista.length < 50 || offset + 50 >= (data.paging?.total ?? 0)) break;
   }
-  await gravar(db, 'ml_historico', { desde: auth.desde, em: new Date().toISOString(), vendas: total });
+  await gravar(db, 'ml_historico', { desde: auth.desde, de, em: new Date().toISOString(), vendas: total });
   return total;
 }
 
@@ -306,6 +310,7 @@ export async function estado(env, db, origem) {
     conta: auth ? { apelido: auth.apelido, user_id: auth.user_id, desde: auth.desde } : null,
     retorno: `${origem}/ml/retorno`, notificacoes: `${origem}/ml/notificacoes`,
     vendas: results.map((v) => ({ ...v, baixas: undefined })),
+    ...(await resumoVendas(db, 'ml_vendas', ['cancelled', 'invalid', 'payment_required', 'payment_in_process', 'pending_cancel'])),
   };
 }
 
