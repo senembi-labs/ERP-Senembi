@@ -552,17 +552,28 @@ async function canalPage(body, k, gear) {
     ['Comprador', (v) => h('span', { class: 'item', title: v.comprador }, v.comprador), 'col-comp'],
     ['Situação', (v) => c.status[v.status] || v.status, 'nw'],
     ['Envio', (v) => { const e = c.envio(v); return e ? h('span', { class: 'envio ' + e }, ENVIO_TXT[e] || e) : '—'; }, 'nw'],
-    ['R$', (v) => Number(v.total || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), 'num']], st.vendas)));
+    ['R$', (v) => { const n = (x) => Number(x || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return h('span', { title: `Venda R$ ${n(v.total)} · recebido R$ ${n(recebido(v))}` }, n(recebido(v))); }, 'num']], st.vendas)));
   const fmt = (n) => Number(n || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const ano = st.faturamento_12m;
   const resumo = h('div', { class: 'panel vendas-panel' }, h('h2', {}, 'Faturamento'),
+    h('p', { class: 'fat-nota' }, 'Valor recebido: venda menos tarifa e frete do marketplace.'),
     h('div', { class: 'fat-meses' }, (st.faturamento || []).map((m, i, l) => h('div', { class: 'fat-mes' + (i === l.length - 1 ? ' atual' : '') },
       h('span', { class: 'fat-nome' }, m.mes), h('strong', {}, fmt(m.total)),
       h('span', { class: 'fat-qtd' }, `${m.vendas} ${m.vendas === 1 ? 'venda' : 'vendas'}`)))),
+    ano ? h('div', { class: 'fat-ano' }, h('span', {}, 'Últimos 12 meses'),
+      h('strong', {}, fmt(ano.total)), h('span', { class: 'fat-qtd' }, `${ano.vendas} ${ano.vendas === 1 ? 'venda' : 'vendas'}`)) : null,
     h('h3', { class: 'fat-sub' }, 'Mais vendidos'),
     (st.mais_vendidos || []).length
       ? h('div', { class: 'top-itens' }, st.mais_vendidos.map((x) => h('span', { class: 'top-item', title: x.nome }, h('b', {}, `${x.qtd}×`), ' ', x.nome)))
       : h('p', { class: 'muted' }, 'Sem vendas nos últimos 3 meses.'));
   body.replaceChildren(passos, vendas, resumo);
+}
+
+// Valor recebido da venda (sem custo de produção): calculado no servidor; enquanto não vem, venda − tarifa.
+function recebido(v) {
+  if (v.liquido != null) return Number(v.liquido);
+  return Math.max(0, Number(v.total || 0) - Number(v.tarifa || 0));
 }
 
 const title = (k) => PAGES.find(([key]) => key === k)[1];

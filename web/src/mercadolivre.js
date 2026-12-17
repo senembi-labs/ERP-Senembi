@@ -27,6 +27,9 @@ export async function garantirTabelas(db) {
   await db.batch(ESQUEMA.map((s) => db.prepare(s)));
   // Coluna nova (situação do envio): ALTER falha se já existe, e tudo bem.
   try { await db.prepare("ALTER TABLE ml_vendas ADD COLUMN envio TEXT NOT NULL DEFAULT ''").run(); } catch { /* já existe */ }
+  // Valor recebido (venda − tarifa − frete do vendedor) e id do envio, para calcular o frete.
+  try { await db.prepare('ALTER TABLE ml_vendas ADD COLUMN liquido REAL').run(); } catch { /* já existe */ }
+  try { await db.prepare("ALTER TABLE ml_vendas ADD COLUMN envio_id TEXT NOT NULL DEFAULT ''").run(); } catch { /* já existe */ }
   esquemaPronto = true;
 }
 
@@ -175,7 +178,8 @@ export async function processarVenda(env, db, orderId) {
     await db.prepare('UPDATE ml_vendas SET record_id=?, sem_vinculo=?, baixas=? WHERE order_id=?')
       .bind(recordId, semVinculo.join('; '), JSON.stringify(baixas), orderId).run();
 
-    await db.prepare('UPDATE ml_vendas SET envio=? WHERE order_id=?').bind(await situacaoEnvio(env, db, o), orderId).run();
+    await db.prepare('UPDATE ml_vendas SET envio=?, envio_id=? WHERE order_id=?')
+      .bind(await situacaoEnvio(env, db, o), String(o.shipping?.id || ''), orderId).run();
     return { orderId, recordId, codigo };
   }
 
@@ -198,7 +202,8 @@ export async function processarVenda(env, db, orderId) {
   await db.prepare(`INSERT INTO ml_vendas(order_id,status,comprador,resumo,total,tarifa,criado_em,atualizado_em) VALUES (?,?,?,?,?,?,?,?)
     ON CONFLICT(order_id) DO UPDATE SET status=excluded.status, atualizado_em=excluded.atualizado_em`)
     .bind(orderId, o.status || '', comprador, resumo, total, tarifa, o.date_created || '', agora).run();
-  await db.prepare('UPDATE ml_vendas SET envio=? WHERE order_id=?').bind(await situacaoEnvio(env, db, o), orderId).run();
+  await db.prepare('UPDATE ml_vendas SET envio=?, envio_id=? WHERE order_id=?')
+    .bind(await situacaoEnvio(env, db, o), String(o.shipping?.id || ''), orderId).run();
   return null;
 }
 
@@ -246,15 +251,56 @@ export async function atualizarEnvios(env, db, max = 10) {
   return n;
 }
 
+// ---------- valor recebido ----------
+// Frete pago pelo vendedor no envio (Mercado Envios): /shipments/{id}/costs → senders[].cost.
+async function freteVendedor(env, db, envioId, sellerId) {
+  if (!envioId) return 0;
+  const { data } = await ml(env, db, `/shipments/${envioId}/costs`);
+  const s = (data.senders || []).find((x) => String(x.user_id) === String(sellerId)) || (data.senders || [])[0];
+  return amount(Number(s?.cost) || 0);
+}
+
+// Valor que o ML repassa: venda − tarifa de venda − frete pago pelo vendedor (sem custo de produção do ERP).
+export function valorRecebido(total, tarifa, frete) {
+  return amount(Math.max(0, (Number(total) || 0) - (Number(tarifa) || 0) - (Number(frete) || 0)));
+}
+
+// Calcula o valor recebido das vendas que ainda não têm (poucas por vez: até 2 chamadas por venda).
+export async function atualizarLiquidos(env, db, max = 6) {
+  await garantirTabelas(db);
+  const auth = await tokenValido(env, db);
+  if (!auth) return 0;
+  const { results } = await db.prepare(`SELECT order_id, total, tarifa, envio_id FROM ml_vendas WHERE liquido IS NULL
+    AND status NOT IN ('cancelled','invalid') ORDER BY criado_em DESC LIMIT ?`).bind(max).all();
+  let n = 0;
+  for (const r of results) {
+    let { total, tarifa, envio_id: envioId } = r;
+    try {
+      if (!envioId) {
+        const { data: o } = await ml(env, db, `/orders/${r.order_id}`);
+        const d = dadosVenda(o);
+        total = d.total; tarifa = d.tarifa; envioId = String(o.shipping?.id || '');
+      }
+      let frete = 0;
+      try { frete = await freteVendedor(env, db, envioId, auth.user_id); } catch (e) { console.error('ML frete', envioId, e); }
+      await db.prepare('UPDATE ml_vendas SET liquido=?, total=?, tarifa=?, envio_id=? WHERE order_id=?')
+        .bind(valorRecebido(total, tarifa, frete), total, tarifa, envioId, r.order_id).run();
+      n++;
+    } catch (e) { console.error('ML líquido', r.order_id, e); }
+  }
+  return n;
+}
+
 // Venda antiga (antes da ligação): grava só para consulta na lista; nunca baixa estoque.
 async function registrarHistorico(db, o, envio = '') {
   const d = dadosVenda(o);
   if (!envio && CANCELADAS.has(o.status)) envio = 'cancelado';
   if (!envio && (o.tags || []).includes('delivered')) envio = 'entregue';
-  await db.prepare(`INSERT INTO ml_vendas(order_id,status,comprador,resumo,total,tarifa,criado_em,atualizado_em,envio) VALUES (?,?,?,?,?,?,?,?,?)
-    ON CONFLICT(order_id) DO UPDATE SET status=excluded.status, atualizado_em=excluded.atualizado_em,
+  await db.prepare(`INSERT INTO ml_vendas(order_id,status,comprador,resumo,total,tarifa,criado_em,atualizado_em,envio,envio_id) VALUES (?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(order_id) DO UPDATE SET status=excluded.status, atualizado_em=excluded.atualizado_em, envio_id=excluded.envio_id,
       envio=CASE WHEN excluded.envio<>'' THEN excluded.envio ELSE ml_vendas.envio END WHERE ml_vendas.baixado=0`)
-    .bind(String(o.id), o.status || '', d.comprador, d.resumo, d.total, d.tarifa, o.date_created || '', Date.now(), envio).run();
+    .bind(String(o.id), o.status || '', d.comprador, d.resumo, d.total, d.tarifa, o.date_created || '', Date.now(), envio,
+      String(o.shipping?.id || '')).run();
 }
 
 // Traz uma vez as vendas dos últimos `dias` antes da ligação, para a lista não começar vazia.
@@ -263,8 +309,8 @@ export async function importarHistorico(env, db, dias = 60) {
   await garantirTabelas(db);
   const auth = await tokenValido(env, db);
   if (!auth || !auth.desde) return 0;
-  // Desde o início do mês retrasado (para o faturamento dos 3 meses) ou `dias` antes da ligação, o que vier antes.
-  const m0 = mesesRecentes()[0].chave;
+  // Desde o início do mês de 11 meses atrás (para o total de 12 meses) ou `dias` antes da ligação, o que vier antes.
+  const m0 = mesesRecentes(new Date(), 12)[0].chave;
   const inicioMes = Date.UTC(Number(m0.slice(0, 4)), Number(m0.slice(5)) - 1, 1) + 3 * 3600000;
   const de = new Date(Math.min(inicioMes, new Date(auth.desde).getTime() - dias * 86400000)).toISOString();
   const feito = await ler(db, 'ml_historico');
@@ -290,6 +336,7 @@ export async function buscarVendasRecentes(env, db, dias = 3) {
   let historico = 0;
   try { historico = await importarHistorico(env, db); } catch (e) { console.error('ML histórico', e); }
   try { await atualizarEnvios(env, db); } catch (e) { console.error('ML envios', e); }
+  try { await atualizarLiquidos(env, db); } catch (e) { console.error('ML líquidos', e); }
   const de = new Date(Math.max(Date.now() - dias * 86400000, new Date(auth.desde || 0).getTime())).toISOString();
   const { data } = await ml(env, db, `/orders/search?seller=${auth.user_id}&order.date_created.from=${encodeURIComponent(de)}&sort=date_desc&limit=50`);
   let novas = 0;
@@ -310,7 +357,8 @@ export async function estado(env, db, origem) {
     conta: auth ? { apelido: auth.apelido, user_id: auth.user_id, desde: auth.desde } : null,
     retorno: `${origem}/ml/retorno`, notificacoes: `${origem}/ml/notificacoes`,
     vendas: results.map((v) => ({ ...v, baixas: undefined })),
-    ...(await resumoVendas(db, 'ml_vendas', ['cancelled', 'invalid', 'payment_required', 'payment_in_process', 'pending_cancel'])),
+    ...(await resumoVendas(db, 'ml_vendas', ['cancelled', 'invalid', 'payment_required', 'payment_in_process', 'pending_cancel'],
+      new Date(), 'COALESCE(liquido, total - tarifa)')),
   };
 }
 

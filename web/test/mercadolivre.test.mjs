@@ -44,6 +44,8 @@ function mockFetch(orders, sent) {
     if (u.endsWith('/oauth/token')) return res({ access_token: 'novo', refresh_token: 'r2', expires_in: 21600, user_id: SELLER });
     const m = u.match(/\/orders\/(\d+)$/);
     if (m) return orders[m[1]] ? res(orders[m[1]]) : res({ message: 'not found' }, 404);
+    const co = u.match(/\/shipments\/(\d+)\/costs$/);
+    if (co) return res({ receiver: { cost: 0 }, senders: [{ user_id: SELLER, cost: co[1] === '1' ? 6.5 : 0 }] });
     const sh = u.match(/\/shipments\/(\d+)$/);
     if (sh) return res({ id: Number(sh[1]), status: sh[1] === '1' ? 'shipped' : 'ready_to_ship' });
     if (u.includes('/orders/search')) return res({ results: Object.values(orders), paging: { total: Object.keys(orders).length } });
@@ -231,4 +233,23 @@ test('produto salvo pela web guarda estoque e anúncios', async () => {
   assert.deepEqual(p.ml_items, ['MLB1234567']);
   await assert.rejects(store.saveProduct({ name: 'X', type: 'Impresso', profit: 30, filament_ids: [48], weight_g: 1,
     print_hours: 1, labor_hours: 0, hour_rate: 0, additional_cost: 0, stock: '1,5' }, null), UserError);
+});
+
+test('valor recebido: venda menos tarifa e frete do vendedor, sem custo de produção', async () => {
+  const { db } = await preparar();
+  const sent = [];
+  mockFetch({
+    700: venda(700, 'paid', [{ item: { id: 'MLB1110001', title: 'Suporte' }, quantity: 2, unit_price: 19.9, sale_fee: 3.5 }], { shipping: { id: 1 } }),
+    701: venda(701, 'paid', [{ item: { id: 'MLB9', title: 'Outro' }, quantity: 1, unit_price: 24.9, sale_fee: 4 }]),
+  }, sent);
+  await ML.processarVenda(env(db), db, 700);
+  await ML.processarVenda(env(db), db, 701);
+  assert.equal(await ML.atualizarLiquidos(env(db), db), 2);
+  const l = Object.fromEntries((await db.prepare('SELECT order_id, liquido FROM ml_vendas').all()).results.map((r) => [r.order_id, r.liquido]));
+  assert.equal(l['700'], 26.3); // 39,80 − 7,00 − 6,50
+  assert.equal(l['701'], 20.9); // sem envio: 24,90 − 4,00
+  assert.ok(sent.some((u) => u.endsWith('/shipments/1/costs')));
+  assert.equal(await ML.atualizarLiquidos(env(db), db), 0); // já calculado: não chama de novo
+  const st = await ML.estado(env(db), db, 'https://erp.senembi.com');
+  assert.ok(st.faturamento_12m);
 });
