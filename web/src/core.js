@@ -142,6 +142,21 @@ export function normalizeMlItems(value) {
   return out;
 }
 
+// Anúncios da Shopee: id numérico do anúncio, "id:model_id" (variação) ou link
+// (…-i.LOJA.ANUNCIO ou /product/LOJA/ANUNCIO).
+export function normalizeShopeeItems(value) {
+  const list = Array.isArray(value) ? value.join(' ') : String(value ?? '');
+  const out = [];
+  for (const part of list.split(/[\s,;]+/)) {
+    if (!part) continue;
+    const m = part.match(/-i\.\d+\.(\d+)/) || part.match(/\/product\/\d+\/(\d+)/) || part.match(/^(\d{5,})(?::(\d+))?$/);
+    if (!m) throw new UserError(`Anúncio da Shopee inválido: ${part}. Use o número do anúncio ou o link.`);
+    const id = m[1] + (m[2] ? `:${m[2]}` : '');
+    if (!out.includes(id)) out.push(id);
+  }
+  return out;
+}
+
 const text = (v, max = 2000) => String(v ?? '').trim().slice(0, max);
 const ids = (list) => [...new Set((Array.isArray(list) ? list : []).map(Number).filter(Number.isInteger))];
 const pick = (options, value, fallback) => (options.includes(value) ? value : fallback);
@@ -322,11 +337,12 @@ export class Store {
 
   async saveProduct(input, id) {
     const payload = await this.productQuote(input, id);
-    // Estoque (unidades prontas) e anúncios do Mercado Livre vinculados: as vendas do ML baixam este estoque.
+    // Estoque (unidades prontas) e anúncios vinculados do Mercado Livre e da Shopee: as vendas baixam este estoque.
     const stock = number(input.stock ?? 0, 'Estoque', -1e9);
     if (!Number.isInteger(stock)) throw new UserError('O estoque deve ser um número inteiro.');
     payload.stock = stock;
     payload.ml_items = normalizeMlItems(input.ml_items);
+    payload.shopee_items = normalizeShopeeItems(input.shopee_items);
     return this.save('products', input.name, payload, '', '', id);
   }
 

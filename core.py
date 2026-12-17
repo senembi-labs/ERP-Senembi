@@ -125,6 +125,22 @@ def add_product_cost(quote, extra, profit):
     return result
 
 
+def shopee_items(value):
+    """Anúncios da Shopee vinculados ao produto: número do anúncio, 123:456 (variação) ou link do anúncio."""
+    out = []
+    for part in re.split(r'[\s,;]+', str(value or '')):
+        if not part:
+            continue
+        m = (re.search(r'-i\.\d+\.(\d+)', part) or re.search(r'/product/\d+/(\d+)', part)
+             or re.fullmatch(r'(\d{5,})(?::(\d+))?', part))
+        if not m:
+            raise ValueError(f'Anúncio da Shopee inválido: {part}. Use o número do anúncio ou o link.')
+        code = m.group(1) + (f':{m.group(2)}' if m.lastindex and m.lastindex > 1 and m.group(2) else '')
+        if code not in out:
+            out.append(code)
+    return out
+
+
 def ml_items(value):
     """Anúncios do Mercado Livre vinculados ao produto: aceita MLB123, MLB-123, links e MLB123:456 (variação)."""
     out = []

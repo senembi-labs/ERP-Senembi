@@ -11,7 +11,7 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "erp-senembi", "database_id": "b3dbcd65-d720-429d-a919-a1fd2e3dcf8e", "migrations_dir": "migrations" }
   ],
-  // Mercado Livre: revisa as vendas recentes e renova o token a cada 30 minutos.
+  // Mercado Livre e Shopee: revisa as vendas recentes e renova os tokens a cada 30 minutos.
   "triggers": { "crons": ["*/30 * * * *"] },
   // Mantém as variáveis e segredos criados no painel do Cloudflare a cada deploy.
   // Endereço próprio no domínio senembi.com (zona na mesma conta Cloudflare).

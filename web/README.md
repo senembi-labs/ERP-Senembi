@@ -47,9 +47,12 @@ No app desktop, use **Configurar web** e informe o endereço (`https://erp.senem
 - **Sem internet:** as alterações ficam marcadas e são enviadas na próxima sincronização.
 - O primeiro PC que sincronizar envia todo o banco local, o que substitui a importação manual.
 
-## Vendas do Mercado Livre
+## Vendas (Mercado Livre e Shopee)
 
-Página **Mercado Livre** (no celular, em **Mais**). Cada venda **paga** de um anúncio vinculado vira um pedido no ERP (pagamento "Pago", valor cobrado = total da venda no ML, tarifa do ML guardada no pedido) e baixa o **estoque** do produto. Se a venda for cancelada, o estoque volta e o pedido fica "Cancelado". Vendas feitas antes da primeira conexão são ignoradas.
+Página **Vendas** (no celular, botão **Vendas** da barra inferior), com uma aba para cada canal. Endereços antigos `/#mercadolivre` abrem esta página.
+
+### Mercado Livre
+ Cada venda **paga** de um anúncio vinculado vira um pedido no ERP (pagamento "Pago", valor cobrado = total da venda no ML, tarifa do ML guardada no pedido) e baixa o **estoque** do produto. Se a venda for cancelada, o estoque volta e o pedido fica "Cancelado". Vendas feitas antes da primeira conexão são ignoradas.
 
 - **Vínculo anúncio ↔ produto:** pela tabela "Anúncios e produtos" da página, pelo campo *Anúncios do Mercado Livre* do produto (aceita `MLB123…`, link do anúncio ou `MLB123…:variação`) ou, sem fazer nada, quando o **SKU** do anúncio é o código do produto (`PRD-00001`). Venda de anúncio sem vínculo aparece com ⚠️ na lista, sem baixar estoque.
 - **Estoque:** campo novo do produto (web e desktop), sincronizado com o app. Pode ficar negativo, para mostrar venda sem peça pronta.
@@ -60,7 +63,25 @@ Configuração (uma vez):
 
 1. developers.mercadolivre.com.br → **Criar aplicação**, logado na conta de vendedor. *URI de redirect* = `https://erp.senembi.com/ml/retorno`; PKCE desligado; escopos de leitura e *offline access*; tópico **Orders → orders_v2**; *URL de notificações* = `https://erp.senembi.com/ml/notificacoes`.
 2. Cloudflare → Worker `erp-senembi` → **Settings → Variables and Secrets**: `ML_APP_ID` (Text, o App ID) e `ML_CLIENT_SECRET` (Secret, a Secret Key).
-3. No ERP, página Mercado Livre: **Conectar conta** e autorizar.
+3. No ERP, página Vendas → aba Mercado Livre: **Conectar conta** e autorizar.
+
+### Shopee
+
+Mesmo comportamento do Mercado Livre (pedido "Pago", baixa de estoque, cancelamento devolve, vendas antes da conexão ignoradas), pela Shopee Open Platform API v2 (`src/shopee.js`).
+
+- **Conta exigida pela Shopee no Brasil:** vendedor **com CNPJ** ("Registered Business Seller") com pelo menos 1 pedido nos últimos 30 dias. O tipo pessoa física está fechado para o BR. App da categoria **Seller In-House System**.
+- **Vínculo:** aba Shopee da página Vendas, campo *Anúncios da Shopee* do produto (número do anúncio, `anúncio:model_id` para variação ou link `…-i.LOJA.ANÚNCIO`) ou **SKU** do anúncio/variação igual ao código do produto.
+- **Status:** conta como paga a partir de `READY_TO_SHIP` (também `PROCESSED`, `SHIPPED`, `COMPLETED`, `INVOICE_PENDING`…). `CANCELLED` devolve o estoque; `IN_CANCEL` espera a decisão. A tarifa (comissão + serviço + transação) vem de `get_escrow_detail` quando disponível.
+- **Como chega:** Push Mechanism código 3 (Order Status Push) em `POST /shopee/notificacoes`; o Worker confere a assinatura (cabeçalho `Authorization` = HMAC-SHA256 de `URL|corpo` com a partner key), responde 200 com corpo vazio e consulta `get_order_detail`. O cron de 30 min revisa os pedidos atualizados nos últimos 2 dias e renova o token (access 4 h, refresh 30 dias). A autorização da loja vale no máximo 365 dias: depois, **Conectar de novo**.
+- **Tabela:** `shopee_vendas` (criada pelo Worker; `migrations/0005` é opcional), fora da sincronização.
+- **Dados do comprador:** sem a lista de IPs liberados (Workers não têm IP fixo), a Shopee devolve nome/endereço mascarados. O ERP só usa o usuário do comprador, itens e valores.
+
+Configuração (uma vez, depois que a conta de desenvolvedor for aprovada):
+
+1. open.shopee.com → Console → **App List** → criar app **Seller In-House System**. Em *Live Redirect URL Domain* use `erp.senembi.com`. Pedir **Go Live**.
+2. Cloudflare → Worker `erp-senembi` → **Variables and Secrets**: `SHOPEE_PARTNER_ID` (Text, o Live Partner ID) e `SHOPEE_PARTNER_KEY` (Secret, a Live Partner Key). Opcional: `SHOPEE_HOST` (padrão `https://openplatform.shopee.com.br`; para testar no sandbox, `https://openplatform.sandbox.test-stable.shopee.sg` com as chaves de teste).
+3. Console → **Push Mechanism** → callback `https://erp.senembi.com/shopee/notificacoes` → Verify → ligar **Order Status Push**.
+4. No ERP, página Vendas → aba Shopee: **Conectar conta** e autorizar a loja.
 
 ## Diferenças em relação ao desktop
 
