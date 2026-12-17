@@ -161,3 +161,10 @@ dialog::backdrop { background: rgba(8, 20, 17, .55); }
 .seg{display:inline-flex;gap:4px;padding:4px;margin:0 0 14px;border-radius:12px;background:var(--soft)}
 .seg-btn{border:0;border-radius:9px;padding:8px 18px;min-height:38px;font:inherit;font-weight:700;cursor:pointer;background:transparent;color:var(--muted)}
 .seg-btn[aria-selected="true"]{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px rgb(0 0 0 / .12)}
+.vendas-topo h1{flex:none}
+.gear{display:grid;place-items:center;width:40px;height:40px;border:0;border-radius:11px;background:var(--soft);color:var(--ink);cursor:pointer}
+.gear:hover{background:var(--soft-hover)}
+.gear svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.gear[aria-expanded="true"]{background:var(--green);color:var(--green-ink)}
+.gear.alerta::after{content:"";position:absolute;top:5px;right:5px;width:9px;height:9px;border-radius:50%;background:#e0533d}
+.gear{position:relative}

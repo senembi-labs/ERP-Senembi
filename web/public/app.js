@@ -19,7 +19,7 @@ const MONTHS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Jul
 let state = null;
 // Endereços antigos (#mercadolivre) abrem a página Vendas.
 const hashPage = () => { const k = location.hash.slice(1); return k === 'mercadolivre' ? 'vendas' : k; };
-let page = PAGES.some(([k]) => k === hashPage()) ? hashPage() : 'filaments';
+let page = PAGES.some(([k]) => k === hashPage()) ? hashPage() : 'vendas'; // página inicial: Vendas
 let month = new Date(); month.setDate(1);
 const filters = {};
 
@@ -491,17 +491,24 @@ const CANAIS = {
 const copiar = (txt) => h('div', { class: 'ml-url' }, h('code', {}, txt),
   h('button', { class: 'btn small', type: 'button', onclick: () => navigator.clipboard.writeText(txt).then(() => toast('Copiado.')) }, 'Copiar'));
 let canalAtual = localStorage.getItem('vendas_canal') === 'shopee' ? 'shopee' : 'ml';
+let ligacaoAberta = null; // null = automático (abre só se faltar algo na ligação)
+const GEAR = '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>';
 
 function vendasPage(main) {
   const corpo = h('div', {});
+  const gear = h('button', { class: 'gear', type: 'button', title: 'Ligação', 'aria-label': 'Ligação (configuração)',
+    'aria-expanded': 'false', onclick: () => { ligacaoAberta = !(gear.getAttribute('aria-expanded') === 'true'); render(); } });
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); svg.innerHTML = GEAR;
+  gear.append(svg);
   const abas = h('div', { class: 'seg', role: 'tablist' }, Object.entries(CANAIS).map(([k, c]) => h('button', {
     type: 'button', role: 'tab', class: 'seg-btn', 'aria-selected': String(k === canalAtual),
     onclick: () => { canalAtual = k; localStorage.setItem('vendas_canal', k); render(); } }, c.nome)));
-  main.append(h('div', { class: 'bar' }, h('h1', {}, 'Vendas')), abas, corpo);
-  canalPage(corpo, canalAtual);
+  main.append(h('div', { class: 'bar vendas-topo' }, h('h1', {}, 'Vendas'), gear), abas, corpo);
+  canalPage(corpo, canalAtual, gear);
 }
 
-async function canalPage(body, k) {
+async function canalPage(body, k, gear) {
   const c = CANAIS[k];
   body.replaceChildren(h('p', { class: 'muted' }, 'Carregando…'));
   let st;
@@ -523,15 +530,22 @@ async function canalPage(body, k) {
         st.configurado ? h('a', { class: 'btn' + (st.conta ? '' : ' primary'), href: c.conectar }, st.conta ? 'Conectar de novo' : 'Conectar conta') : null,
         st.conta ? act('Desconectar', async () => { if (!confirm(`Desconectar a conta ${c.de}?`)) return; await api(`${c.api}/desconectar`, 'POST'); render(); return 'Conta desconectada.'; }, 'btn danger') : null))));
 
+  const completo = st.configurado && st.conta && !st.conta.revogada;
+  const aberta = ligacaoAberta ?? !completo;
+  gear.setAttribute('aria-expanded', String(aberta));
+  gear.classList.toggle('alerta', !completo);
+  passos.hidden = !aberta;
+
   const vendas = h('div', { class: 'panel' }, h('div', { class: 'bar' }, h('h2', {}, 'Últimas vendas'),
     st.conta ? act('Buscar vendas agora', async () => { const r = await api(`${c.api}/buscar`, 'POST'); render(); return `${r.revisadas} vendas revisadas, ${r.novas} novas.`; }) : null),
   table([
     ['Data', (v) => (v.criado_em ? new Date(v.criado_em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '')],
     ['Venda', c.venda], ['Comprador', (v) => v.comprador], ['Itens', (v) => v.resumo],
     ['Total', (v) => money(v.total), 'num'], ['Situação', (v) => c.status[v.status] || v.status],
-    ['Pedido ERP', (v) => v.pedido || (v.sem_vinculo ? '⚠️ sem vínculo' : '')]], st.vendas));
+    ['Pedido ERP', (v) => v.pedido || (v.sem_vinculo ? '⚠️ sem vínculo'
+      : (st.conta?.desde && v.criado_em && new Date(v.criado_em) < new Date(st.conta.desde) ? 'antes da ligação' : ''))]], st.vendas));
   body.replaceChildren(passos, vendas,
-    h('p', { class: 'muted' }, `Só vendas pagas criam pedido e baixam estoque; se a venda for cancelada, o estoque volta e o pedido fica Cancelado. O ERP também revisa as vendas a cada 30 minutos, caso algum aviso ${c.de} se perca.`));
+    h('p', { class: 'muted' }, `A lista mostra também as vendas dos últimos 60 dias anteriores à ligação, só para consulta. Só vendas pagas depois da ligação criam pedido e baixam estoque; se a venda for cancelada, o estoque volta e o pedido fica Cancelado. O ERP também revisa as vendas a cada 30 minutos, caso algum aviso ${c.de} se perca.`));
 }
 
 const title = (k) => PAGES.find(([key]) => key === k)[1];

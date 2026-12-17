@@ -44,7 +44,7 @@ function mockFetch(orders, sent) {
     if (u.endsWith('/oauth/token')) return res({ access_token: 'novo', refresh_token: 'r2', expires_in: 21600, user_id: SELLER });
     const m = u.match(/\/orders\/(\d+)$/);
     if (m) return orders[m[1]] ? res(orders[m[1]]) : res({ message: 'not found' }, 404);
-    if (u.includes('/orders/search')) return res({ results: Object.values(orders).map((o) => ({ id: o.id })) });
+    if (u.includes('/orders/search')) return res({ results: Object.values(orders), paging: { total: Object.keys(orders).length } });
     throw new Error('fetch inesperado: ' + u);
   };
 }
@@ -142,7 +142,33 @@ test('ignora venda de outro vendedor, anterior à conexão ou ainda não paga', 
   assert.equal((await store.get(16)).stock, 5);
   assert.ok(sent.every((u) => u.startsWith('https://api.mercadolibre.com/')));
   const st = await ML.estado(env(db), db, 'https://x');
-  assert.deepEqual(st.vendas.map((v) => v.status), ['payment_required']);
+  // A venda antiga aparece só para consulta, sem baixa de estoque.
+  assert.deepEqual(st.vendas.map((v) => v.status).sort(), ['paid', 'payment_required']);
+  assert.ok(st.vendas.every((v) => !v.record_id && !v.baixado));
+});
+
+test('importa o histórico antes da ligação uma vez, só para a lista', async () => {
+  const { db, store } = await preparar();
+  const sent = [];
+  const item = [{ item: { id: 'MLB1110001', title: 'Suporte' }, quantity: 1, unit_price: 30 }];
+  mockFetch({ 10: venda(10, 'paid', item, { date_created: '2025-12-20T10:00:00Z' }),
+    11: venda(11, 'paid', item, { date_created: '2025-12-21T10:00:00Z' }) }, sent);
+  assert.equal(await ML.importarHistorico(env(db), db), 2);
+  assert.equal(await ML.importarHistorico(env(db), db), 0); // só uma vez
+  assert.equal((await store.get(16)).stock, 5);
+  assert.equal((await store.all('orders')).length, 0);
+  const st = await ML.estado(env(db), db, 'https://x');
+  assert.equal(st.vendas.length, 2);
+});
+
+test('endereço workers.dev manda o navegador para o domínio oficial', async () => {
+  const { db } = await preparar();
+  const ctx = { waitUntil: () => {} };
+  const r = await worker.fetch(new Request('https://erp-senembi.x.workers.dev/ml/conectar?a=1'), env(db), ctx);
+  assert.equal(r.status, 301);
+  assert.equal(r.headers.get('Location'), 'https://erp.senembi.com/ml/conectar?a=1');
+  const api = await worker.fetch(new Request('https://erp-senembi.x.workers.dev/api/estado'), env(db), ctx);
+  assert.equal(api.status, 401);
 });
 
 test('token vencido é renovado antes de consultar', async () => {

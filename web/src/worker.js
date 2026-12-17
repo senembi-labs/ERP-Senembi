@@ -293,6 +293,13 @@ export default {
       return new Response('ERP bloqueado: configure ERP_USUARIO e ERP_SENHA no Cloudflare.', { status: 503 });
     }
     const url = new URL(request.url);
+    // Navegador no endereço *.workers.dev vai para o domínio oficial: o login do ML/Shopee só aceita
+    // o retorno cadastrado (erp.senembi.com). API, sincronização e avisos dos marketplaces continuam aqui.
+    const oficial = env.ERP_DOMINIO || 'erp.senembi.com';
+    if (url.hostname.endsWith('.workers.dev') && request.method === 'GET' && !url.pathname.startsWith('/api/')
+      && !url.pathname.endsWith('/notificacoes')) {
+      return new Response(null, { status: 301, headers: { Location: `https://${oficial}${url.pathname}${url.search}` } });
+    }
 
     if (url.pathname === '/login') {
       if (request.method === 'POST') {

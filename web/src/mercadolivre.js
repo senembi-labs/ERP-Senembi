@@ -116,7 +116,8 @@ export async function processarVenda(env, db, orderId) {
   await garantirTabelas(db);
   const { data: o, auth } = await ml(env, db, `/orders/${orderId}`);
   if (String(o.seller?.id) !== String(auth.user_id)) return null;
-  if (auth.desde && o.date_created && new Date(o.date_created) < new Date(auth.desde)) return null;
+  // Venda anterior à ligação: só aparece na lista (sem pedido nem baixa de estoque).
+  if (auth.desde && o.date_created && new Date(o.date_created) < new Date(auth.desde)) { await registrarHistorico(db, o); return null; }
 
   const store = new Store(db);
   const agora = Date.now();
@@ -195,18 +196,60 @@ export async function processarVenda(env, db, orderId) {
   return null;
 }
 
+function dadosVenda(o) {
+  const itens = o.order_items || [];
+  return {
+    comprador: o.buyer?.nickname || [o.buyer?.first_name, o.buyer?.last_name].filter(Boolean).join(' ') || 'comprador',
+    resumo: itens.map((x) => `${x.quantity}× ${x.item?.title || x.item?.id}`).join(', '),
+    total: amount(o.total_amount ?? itens.reduce((t, x) => t + x.unit_price * x.quantity, 0)),
+    tarifa: amount(itens.reduce((t, x) => t + (Number(x.sale_fee) || 0) * (Number(x.quantity) || 1), 0)),
+  };
+}
+
+// Venda antiga (antes da ligação): grava só para consulta na lista; nunca baixa estoque.
+async function registrarHistorico(db, o) {
+  const d = dadosVenda(o);
+  await db.prepare(`INSERT INTO ml_vendas(order_id,status,comprador,resumo,total,tarifa,criado_em,atualizado_em) VALUES (?,?,?,?,?,?,?,?)
+    ON CONFLICT(order_id) DO UPDATE SET status=excluded.status, atualizado_em=excluded.atualizado_em WHERE ml_vendas.baixado=0`)
+    .bind(String(o.id), o.status || '', d.comprador, d.resumo, d.total, d.tarifa, o.date_created || '', Date.now()).run();
+}
+
+// Traz uma vez as vendas dos últimos `dias` antes da ligação, para a lista não começar vazia.
+// A busca do ML já devolve a venda completa: uma chamada por página de 50.
+export async function importarHistorico(env, db, dias = 60) {
+  await garantirTabelas(db);
+  const auth = await tokenValido(env, db);
+  if (!auth || !auth.desde) return 0;
+  const feito = await ler(db, 'ml_historico');
+  if (feito && feito.desde === auth.desde) return 0;
+  const de = new Date(new Date(auth.desde).getTime() - dias * 86400000).toISOString();
+  let total = 0;
+  for (let offset = 0; offset < 1000; offset += 50) {
+    const { data } = await ml(env, db, `/orders/search?seller=${auth.user_id}&order.date_created.from=${encodeURIComponent(de)}`
+      + `&order.date_created.to=${encodeURIComponent(auth.desde)}&sort=date_desc&limit=50&offset=${offset}`);
+    const lista = data.results || [];
+    for (const o of lista) if (o.date_created && new Date(o.date_created) < new Date(auth.desde)) await registrarHistorico(db, o);
+    total += lista.length;
+    if (lista.length < 50 || offset + 50 >= (data.paging?.total ?? 0)) break;
+  }
+  await gravar(db, 'ml_historico', { desde: auth.desde, em: new Date().toISOString(), vendas: total });
+  return total;
+}
+
 // Rede de segurança para notificações perdidas: revisa as vendas recentes (também roda pelo cron).
 export async function buscarVendasRecentes(env, db, dias = 3) {
   await garantirTabelas(db);
   const auth = await tokenValido(env, db);
   if (!auth) return { revisadas: 0, novas: 0 };
+  let historico = 0;
+  try { historico = await importarHistorico(env, db); } catch (e) { console.error('ML histórico', e); }
   const de = new Date(Math.max(Date.now() - dias * 86400000, new Date(auth.desde || 0).getTime())).toISOString();
   const { data } = await ml(env, db, `/orders/search?seller=${auth.user_id}&order.date_created.from=${encodeURIComponent(de)}&sort=date_desc&limit=50`);
   let novas = 0;
   for (const o of data.results || []) {
     try { if (await processarVenda(env, db, o.id)) novas++; } catch (e) { console.error('venda', o.id, e); }
   }
-  return { revisadas: (data.results || []).length, novas };
+  return { revisadas: (data.results || []).length + historico, novas };
 }
 
 // ---------- painel ----------
@@ -214,7 +257,7 @@ export async function estado(env, db, origem) {
   await garantirTabelas(db);
   const auth = await ler(db, 'ml_auth');
   const { results } = await db.prepare(`SELECT v.*, r.code AS pedido FROM ml_vendas v LEFT JOIN records r ON r.id=v.record_id
-    ORDER BY v.criado_em DESC LIMIT 30`).all();
+    ORDER BY v.criado_em DESC LIMIT 100`).all();
   return {
     configurado: configurado(env),
     conta: auth ? { apelido: auth.apelido, user_id: auth.user_id, desde: auth.desde } : null,
