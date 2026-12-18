@@ -492,12 +492,18 @@ const CANAIS = {
     entrar: 'Entre com a conta de vendedor da Shopee e autorize o app.',
   },
 };
+CANAIS.site = {
+  nome: 'Site', de: 'do site', api: '/api/site', venda: (v) => '#' + v.order_id,
+  status: { pending: 'Aguardando pagamento', 'on-hold': 'Aguardando pagamento', processing: 'Paga', completed: 'Concluída',
+    cancelled: 'Cancelada', refunded: 'Reembolsada', failed: 'Pagamento recusado' },
+  envio: (v) => ({ processing: 'pendente', completed: 'enviado', refunded: 'cancelado' })[v.status] || '',
+};
 const copiar = (txt) => h('div', { class: 'ml-url' }, h('code', {}, txt),
   h('button', { class: 'btn small', type: 'button', onclick: () => navigator.clipboard.writeText(txt).then(() => toast('Copiado.')) }, 'Copiar'));
-let canalAtual = localStorage.getItem('vendas_canal') === 'shopee' ? 'shopee' : 'ml';
+let canalAtual = CANAIS[localStorage.getItem('vendas_canal')] ? localStorage.getItem('vendas_canal') : 'ml';
 // Coluna Status: situação do envio; venda ainda não paga mostra o pagamento (ex.: Aguardando pagamento).
-const NAO_PAGAS = new Set(['payment_required', 'payment_in_process', 'partially_paid', 'UNPAID']);
-const CANCELADAS = new Set(['cancelled', 'invalid', 'pending_cancel', 'CANCELLED', 'IN_CANCEL']);
+const NAO_PAGAS = new Set(['payment_required', 'payment_in_process', 'partially_paid', 'UNPAID', 'pending', 'on-hold']);
+const CANCELADAS = new Set(['cancelled', 'invalid', 'pending_cancel', 'CANCELLED', 'IN_CANCEL', 'refunded', 'failed']);
 function statusVenda(c, v) {
   if (CANCELADAS.has(v.status)) return h('span', { class: 'envio cancelado' }, c.status[v.status] || 'Cancelada');
   if (NAO_PAGAS.has(v.status)) return h('span', { class: 'envio pagamento' }, c.status[v.status] || v.status);
@@ -519,7 +525,7 @@ function vendasPage(main) {
     type: 'button', role: 'tab', class: 'seg-btn', 'aria-selected': String(k === canalAtual),
     onclick: () => { canalAtual = k; localStorage.setItem('vendas_canal', k); render(); } }, c.nome)));
   main.append(h('div', { class: 'bar vendas-topo' }, h('h1', {}, 'Vendas'), gear), abas, corpo);
-  canalPage(corpo, canalAtual, gear);
+  if (canalAtual === 'site') sitePage(corpo, gear); else canalPage(corpo, canalAtual, gear);
 }
 
 async function canalPage(body, k, gear) {
@@ -550,32 +556,130 @@ async function canalPage(body, k, gear) {
   gear.classList.toggle('alerta', !completo);
   passos.hidden = !aberta;
 
-  const vendas = h('div', { class: 'panel vendas-panel' }, h('div', { class: 'bar' }, h('h2', {}, 'Últimas vendas'),
-    st.conta ? act('Buscar vendas agora', async () => { const r = await api(`${c.api}/buscar`, 'POST'); render(); return `${r.revisadas} vendas revisadas, ${r.novas} novas.`; }) : null),
+  const vendas = painelVendas(c, st, 'Últimas vendas',
+    st.conta ? act('Buscar vendas agora', async () => { const r = await api(`${c.api}/buscar`, 'POST'); render(); return `${r.revisadas} vendas revisadas, ${r.novas} novas.`; }) : null);
+  const resumo = painelFaturamento(st, 'Valor recebido: venda menos tarifa e frete do marketplace.');
+  body.replaceChildren(passos, vendas, resumo);
+}
+
+const botaoAcao = (label, fn, cls = 'btn') => h('button', { class: cls, type: 'button', onclick: async (ev) => {
+  ev.target.disabled = true;
+  try { const msg = await fn(); if (msg) toast(msg); } catch (e) { toast(e.message); } finally { ev.target.disabled = false; }
+} }, label);
+const dataHora = (iso) => { if (!iso) return ''; const d = new Date(iso);
+  return h('span', {}, d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }),
+    h('small', { class: 'hora' }, d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))); };
+const fmtBRL = (n) => Number(n || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+function painelVendas(c, st, titulo, botao, vazio) {
+  return h('div', { class: 'panel vendas-panel' }, h('div', { class: 'bar' }, h('h2', {}, titulo), botao),
+  !st.vendas.length && vazio ? h('p', { class: 'muted' }, vazio) :
   h('div', { class: 'vendas-tab' }, table([
-    ['Data', (v) => { if (!v.criado_em) return ''; const d = new Date(v.criado_em);
-      return h('span', {}, d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }),
-        h('small', { class: 'hora' }, d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))); }, 'data'],
-    ['Item', (v) => h('span', { class: 'item', title: v.resumo }, String(v.resumo || '').replace(/(^|, )1× /g, '$1'),
-      v.sem_vinculo ? h('span', { class: 'aviso', title: 'Anúncio sem produto vinculado: não baixou estoque' }, ' ⚠️') : null), 'col-item'],
+    ['Data', (v) => dataHora(v.criado_em), 'data'],
+    ['Item', (v) => h('span', { class: 'item', title: v.resumo + (v.nota ? `\nObservação: ${v.nota}` : '') }, String(v.resumo || '').replace(/(^|, )1× /g, '$1'),
+      v.sem_vinculo ? h('span', { class: 'aviso', title: 'Item sem produto vinculado: não baixou estoque' }, ' ⚠️') : null,
+      v.nota ? h('span', { class: 'aviso', title: `Observação: ${v.nota}` }, ' 💬') : null), 'col-item'],
     ['Comprador', (v) => h('span', { class: 'item', title: v.comprador }, v.comprador), 'col-comp'],
     ['Status', (v) => statusVenda(c, v), 'col-status'],
     ['R$', (v) => { const n = (x) => Number(x || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       return h('span', { title: `Venda R$ ${n(v.total)} · recebido R$ ${n(recebido(v))}` }, n(recebido(v))); }, 'num']], st.vendas)));
-  const fmt = (n) => Number(n || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+}
+
+function painelFaturamento(st, nota) {
   const ano = st.faturamento_12m;
-  const resumo = h('div', { class: 'panel vendas-panel' }, h('h2', {}, 'Faturamento'),
-    h('p', { class: 'fat-nota' }, 'Valor recebido: venda menos tarifa e frete do marketplace.'),
+  return h('div', { class: 'panel vendas-panel' }, h('h2', {}, 'Faturamento'),
+    h('p', { class: 'fat-nota' }, nota),
     h('div', { class: 'fat-meses' }, (st.faturamento || []).map((m, i, l) => h('div', { class: 'fat-mes' + (i === l.length - 1 ? ' atual' : '') },
-      h('span', { class: 'fat-nome' }, m.mes), h('strong', {}, fmt(m.total)),
+      h('span', { class: 'fat-nome' }, m.mes), h('strong', {}, fmtBRL(m.total)),
       h('span', { class: 'fat-qtd' }, `${m.vendas} ${m.vendas === 1 ? 'venda' : 'vendas'}`)))),
     ano ? h('div', { class: 'fat-ano' }, h('span', {}, 'Últimos 12 meses'),
-      h('strong', {}, fmt(ano.total)), h('span', { class: 'fat-qtd' }, `${ano.vendas} ${ano.vendas === 1 ? 'venda' : 'vendas'}`)) : null,
+      h('strong', {}, fmtBRL(ano.total)), h('span', { class: 'fat-qtd' }, `${ano.vendas} ${ano.vendas === 1 ? 'venda' : 'vendas'}`)) : null,
     h('h3', { class: 'fat-sub' }, 'Mais vendidos'),
     (st.mais_vendidos || []).length
       ? h('div', { class: 'top-itens' }, st.mais_vendidos.map((x) => h('span', { class: 'top-item', title: x.nome }, h('b', {}, `${x.qtd}×`), ' ', x.nome)))
       : h('p', { class: 'muted' }, 'Sem vendas nos últimos 3 meses.'));
-  body.replaceChildren(passos, vendas, resumo);
+}
+
+// ---------- Vendas → Site (loja virtual WooCommerce) ----------
+const quando = (ms) => { const m = Math.round((Date.now() - ms) / 60000);
+  if (m < 60) return `há ${m} min`; if (m < 1440) return `há ${Math.round(m / 60)} h`; return `há ${Math.round(m / 1440)} d`; };
+const MSG_TIPO = { pedido: ['💬', 'Observação no pedido'], whatsapp: ['🟢', 'WhatsApp'], email: ['✉️', 'E-mail'], avaliacao: ['⭐', 'Avaliação'] };
+
+async function sitePage(body, gear) {
+  const c = CANAIS.site;
+  body.replaceChildren(h('p', { class: 'muted' }, 'Carregando…'));
+  let st;
+  try { st = await api('/api/site/estado'); } catch (e) { body.replaceChildren(h('p', { class: 'err' }, e.message)); return; }
+  if (page !== 'vendas' || canalAtual !== 'site') return;
+  const ok = (cond) => h('span', { class: 'ml-ok' + (cond ? ' sim' : '') }, cond ? '✓' : '○');
+  const vis = st.visitas;
+  const rastreando = Boolean(vis.ultimo_evento);
+  const pedidosOk = Boolean(st.ultimo_webhook) || st.vendas.length > 0;
+
+  const passos = h('div', { class: 'panel' }, h('h2', {}, 'Ligação'),
+    h('div', { class: 'ml-step' }, ok(pedidosOk), h('div', {}, h('strong', {}, 'Pedidos (webhooks do WooCommerce)'),
+      h('p', { class: 'muted' }, pedidosOk ? `Recebendo pedidos${st.ultimo_webhook ? ` (último aviso ${new Date(st.ultimo_webhook).toLocaleString('pt-BR')})` : ''}. Pedido pago vira pedido no ERP e baixa o estoque pelo SKU (ex.: PRD-00004-BRA → PRD-00004).`
+        : 'WooCommerce → Configurações → Avançado → Webhooks: "Pedido criado" e "Pedido atualizado", API v3, com este endereço e o segredo guardado no ERP.'),
+      copiar(st.webhook))),
+    h('div', { class: 'ml-step' }, ok(rastreando), h('div', {}, h('strong', {}, 'Visitas, carrinhos e contatos (script no rodapé)'),
+      h('p', { class: 'muted' }, rastreando ? `Último sinal do site ${quando(Date.parse(vis.ultimo_evento))}.`
+        : 'No WordPress: WPCode → novo snippet HTML, local "Site Wide Footer", com o código abaixo, e ative.'),
+      h('details', {}, h('summary', {}, 'Código do rodapé'), copiar(st.script)))));
+  const completo = pedidosOk && rastreando;
+  const aberta = ligacaoAberta ?? !completo;
+  gear.setAttribute('aria-expanded', String(aberta));
+  gear.classList.toggle('alerta', !completo);
+  passos.hidden = !aberta;
+
+  const vendas = painelVendas(c, st, 'Últimos pedidos', null, 'Nenhum pedido no site ainda.');
+
+  const carrinhos = h('div', { class: 'panel vendas-panel' }, h('h2', {}, 'Carrinhos sem checkout'),
+    h('p', { class: 'fat-nota' }, 'Itens no carrinho há mais de 1 hora sem virar pedido (últimos 30 dias). O contato aparece se a pessoa digitou o e-mail no checkout.'),
+    st.carrinhos.length ? h('div', { class: 'vendas-tab' }, table([
+      ['Quando', (x) => h('span', {}, quando(x.atualizado_em)), 'data'],
+      ['Itens', (x) => h('span', { class: 'item', title: x.resumo }, String(x.resumo || '').replace(/(^|, )1× /g, '$1')), 'col-item'],
+      ['Contato', (x) => x.email ? h('a', { class: 'item', href: `mailto:${x.email}`, title: x.email }, x.nome || x.email)
+        : h('span', { class: 'muted' }, x.checkout ? 'chegou ao checkout' : 'anônimo'), 'col-comp'],
+      ['R$', (x) => Number(x.total || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), 'num']], st.carrinhos))
+      : h('p', { class: 'muted' }, 'Nenhum carrinho parado.'));
+
+  const mensagens = h('div', { class: 'panel vendas-panel' }, h('div', { class: 'bar' }, h('h2', {}, 'Mensagens'),
+    st.nao_lidas ? h('span', { class: 'pill-nova' }, `${st.nao_lidas} ${st.nao_lidas === 1 ? 'nova' : 'novas'}`) : null,
+    botaoAcao('Atualizar', async () => { const r = await api('/api/site/buscar', 'POST'); render(); return r.novas ? `${r.novas} avaliações novas.` : 'Nada novo.'; })),
+    st.mensagens.length ? h('ul', { class: 'msg-lista' }, st.mensagens.map((m) => {
+      const [ic, tipo] = MSG_TIPO[m.tipo] || ['•', m.tipo];
+      return h('li', { class: 'msg' + (m.lida ? '' : ' nova') }, h('span', { class: 'msg-ic', 'aria-hidden': 'true' }, ic),
+        h('div', {}, h('div', { class: 'msg-topo' }, h('strong', {}, m.autor || tipo), h('small', {}, `${tipo} · ${new Date(m.criado_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`)),
+          h('p', {}, m.nota ? '★'.repeat(m.nota) + ' ' : '', m.texto),
+          m.referencia ? h('small', { class: 'muted' }, m.referencia) : null));
+    })) : h('p', { class: 'muted' }, 'Nenhuma mensagem ainda. Aparecem aqui as observações dos pedidos, as avaliações dos produtos e os cliques em "Chamar no WhatsApp" e "Enviar e-mail".'));
+  if (st.nao_lidas) api('/api/site/lidas', 'POST').catch(() => {});
+
+  const maxDia = Math.max(1, ...vis.dias.map((d) => d.visitantes));
+  const f = vis.funil || {};
+  const etapa = (rot, n) => h('div', { class: 'funil-et' }, h('strong', {}, String(n || 0)), h('span', {}, rot));
+  const visitas = h('div', { class: 'panel vendas-panel' }, h('h2', {}, 'Visitas'),
+    h('div', { class: 'fat-meses' }, [['Hoje', vis.hoje], ['7 dias', vis.semana], ['30 dias', vis.mes]].map(([rot, x], i) =>
+      h('div', { class: 'fat-mes' + (i === 0 ? ' atual' : '') }, h('span', { class: 'fat-nome' }, rot), h('strong', {}, String(x.visitantes)),
+        h('span', { class: 'fat-qtd' }, `${x.visitantes === 1 ? 'visitante' : 'visitantes'} · ${x.paginas} ${x.paginas === 1 ? 'página' : 'páginas'}`)))),
+    h('div', { class: 'vis-graf', role: 'img', 'aria-label': 'Visitantes por dia nos últimos 14 dias' }, vis.dias.map((d) =>
+      h('div', { class: 'vis-col', title: `${d.dia.split('-').reverse().slice(0, 2).join('/')}: ${d.visitantes}` },
+        h('span', { class: 'vis-bar', style: `height:${Math.round((d.visitantes / maxDia) * 100)}%` }),
+        h('small', {}, d.dia.slice(8))))),
+    h('h3', { class: 'fat-sub' }, 'Funil (30 dias)'),
+    h('div', { class: 'funil' }, etapa('visitaram', f.visitantes), etapa('viram produto', f.produto), etapa('carrinho', f.carrinho),
+      etapa('checkout', f.checkout), etapa('compraram', f.pedido)),
+    h('div', { class: 'vis-listas' },
+      h('div', {}, h('h3', { class: 'fat-sub' }, 'Páginas mais vistas'), vis.paginas.length
+        ? h('ol', { class: 'vis-ol' }, vis.paginas.map((p) => h('li', { title: p.caminho }, h('span', {}, p.titulo || p.caminho), h('b', {}, String(p.vezes)))))
+        : h('p', { class: 'muted' }, 'Sem visitas ainda.')),
+      h('div', {}, h('h3', { class: 'fat-sub' }, 'De onde vieram'), vis.origens.length
+        ? h('ol', { class: 'vis-ol' }, vis.origens.map((o) => h('li', {}, h('span', {}, o.origem), h('b', {}, String(o.visitantes)))))
+        : h('p', { class: 'muted' }, '—'))),
+    h('p', { class: 'fat-nota' }, `Contatos iniciados em 30 dias: ${vis.contatos.whatsapp || 0} WhatsApp, ${vis.contatos.email || 0} e-mail. Visitante = navegador único; não conta robôs nem você logado no WordPress.`));
+
+  const resumo = painelFaturamento(st, 'Valor recebido: total do pedido menos o frete cobrado do cliente (tarifa do Mercado Pago não descontada).');
+  body.replaceChildren(passos, vendas, carrinhos, mensagens, visitas, resumo);
 }
 
 // Valor recebido da venda (sem custo de produção): calculado no servidor; enquanto não vem, venda − tarifa.

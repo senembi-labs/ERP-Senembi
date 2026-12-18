@@ -2,10 +2,12 @@
 // 1) Pede usuário e senha (ERP_USUARIO / ERP_SENHA) para tudo: páginas e API.
 // 2) /api/*: cadastros, orçamentos, Kanban, parâmetros, importação e exportação no D1 (binding DB).
 // 3) /ml/* e /shopee/*: login e avisos de venda do Mercado Livre e da Shopee (src/mercadolivre.js, src/shopee.js).
+//    /site/*: pedidos (webhook do WooCommerce) e visitas/carrinhos da loja virtual senembi.com.br (src/site.js).
 // 4) O resto vem da pasta public/ (binding ASSETS).
 import { DEFAULT_RATES, KINDS, Store, UserError } from './core.js';
 import * as ML from './mercadolivre.js';
 import * as SP from './shopee.js';
+import * as SITE from './site.js';
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
@@ -144,6 +146,9 @@ async function api(request, env, path, ctx) {
   }
   if (path.startsWith('/api/ml/')) return apiMercadoLivre(request, env, path, m);
   if (path.startsWith('/api/shopee/')) return apiShopee(request, env, path, m);
+  if (path === '/api/site/estado' && m === 'GET') return json(await SITE.estado(env, env.DB, new URL(request.url).origin));
+  if (path === '/api/site/buscar' && m === 'POST') return json(await SITE.atualizar(env, env.DB));
+  if (path === '/api/site/lidas' && m === 'POST') { await SITE.marcarLidas(env.DB); return json({ ok: true }); }
   return json({ erro: 'Rota não encontrada.' }, 404);
 }
 
@@ -218,6 +223,32 @@ async function shopeeRotas(request, env, ctx, url) {
       return new Response(`Não foi possível conectar: ${e.message}`, { status: 502 });
     }
     return new Response(null, { status: 303, headers: { Location: '/#vendas', 'Cache-Control': 'no-store' } });
+  }
+  return new Response('Não encontrado.', { status: 404 });
+}
+
+// Loja virtual: as duas rotas são públicas. /site/evento recebe o script do rodapé do site (só da origem
+// senembi.com.br) e /site/pedido recebe os webhooks do WooCommerce (assinatura HMAC conferida em site.js).
+// Respondem sempre rápido; o processamento continua depois da resposta.
+async function siteRotas(request, env, ctx, url) {
+  const origin = request.headers.get('Origin') || '';
+  const cors = { 'Access-Control-Allow-Origin': origin || '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Max-Age': '86400', Vary: 'Origin' };
+  if (url.pathname === '/site/evento') {
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+    if (request.method === 'POST' && env.DB) {
+      const texto = await request.text();
+      ctx.waitUntil(SITE.receberEvento(env, env.DB, request, texto).catch((e) => console.error('Site evento', e)));
+    }
+    return new Response(null, { status: 204, headers: cors });
+  }
+  if (url.pathname === '/site/pedido') {
+    if (request.method === 'POST' && env.DB) {
+      const texto = await request.text();
+      const assinatura = request.headers.get('X-WC-Webhook-Signature');
+      ctx.waitUntil(SITE.receberWebhook(env, env.DB, texto, assinatura).catch((e) => console.error('Site pedido', e)));
+    }
+    return json({ ok: true });
   }
   return new Response('Não encontrado.', { status: 404 });
 }
@@ -319,6 +350,7 @@ export default {
     if (url.pathname === '/api/sync') return sincronizar(request, env);
     if (url.pathname.startsWith('/ml/')) return mercadoLivre(request, env, ctx, url);
     if (url.pathname.startsWith('/shopee/')) return shopeeRotas(request, env, ctx, url);
+    if (url.pathname.startsWith('/site/')) return siteRotas(request, env, ctx, url);
     // Ícones e manifest ficam sem login: o iOS busca o apple-touch-icon sem cookie.
     if (ARQUIVOS_PUBLICOS.has(url.pathname)) return env.ASSETS.fetch(request);
     if (url.pathname === '/sair') {
@@ -354,5 +386,6 @@ export default {
     if (!env.DB) return;
     if (ML.configurado(env)) ctx.waitUntil(ML.buscarVendasRecentes(env, env.DB, 2).catch((e) => console.error('ML cron', e)));
     if (SP.configurado(env)) ctx.waitUntil(SP.buscarVendasRecentes(env, env.DB, 2).catch((e) => console.error('Shopee cron', e)));
+    ctx.waitUntil(SITE.atualizar(env, env.DB).catch((e) => console.error('Site cron', e)));
   },
 };
