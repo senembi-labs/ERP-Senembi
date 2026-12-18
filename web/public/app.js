@@ -470,7 +470,7 @@ const PROCESSO = [
   ['D0', 'Cadastrar no ERP', 'Felipe'],
   ['D0', 'Criar os próximos passos do produto no OrganicBrain', 'Claude'],
   ['D+1', 'Verificar e ajustar a peça', 'Felipe'],
-  ['D+1', 'Comparar o preço ideal com o preço sugerido; usar o sugerido quando ficar acima do ideal', 'Claude'],
+  ['D+1', 'Definir o preço final: um pouco abaixo do preço de mercado, desde que acima do preço sugerido do ERP', 'Claude'],
   ['D+1', 'Aprovar a peça', 'Felipe'],
   ['D+1', 'Tirar as fotos e gravar os vídeos', 'Felipe'],
   ['D+1', 'Montar o vídeo de marketing', 'Claude'],
