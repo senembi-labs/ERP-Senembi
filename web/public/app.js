@@ -3,7 +3,7 @@
 const PAGES = [
   ['filaments', 'Filamentos'], ['components', 'Materiais Eletrônicos'], ['products', 'Produtos'],
   ['orders', 'Pedidos'], ['projects', 'Projetos'], ['vendas', 'Vendas'], ['settings', 'Informações adicionais'],
-  ['calendar', 'Calendário'], ['pending', 'Tarefas Pendentes'],
+  ['calendar', 'Calendário'], ['pending', 'Tarefas Pendentes'], ['processo', 'Processo de Produtos'],
 ];
 const MATERIALS = ['PLA', 'PETG', 'ABS', 'ASA', 'TPU', 'PA', 'PA-CF', 'Outro'];
 const PRODUCT_TYPES = ['Impresso', 'Eletrônico', 'Mecatrônico'];
@@ -459,6 +459,50 @@ function pendingPage(main) {
     table([['Prazo', (e) => showDate(e.date)], ['Origem', (e) => e.source], ['Tarefa ou entrega', (e) => e.description], ['Status', (e) => e.status]], rows));
 }
 
+// ---------- Processo de Produtos (esteira de 1 produto por dia) ----------
+// Referência fixa, definida por Felipe em 18/12/2026. Doc completo: https://claude.ai/artifact/QSKjT7GySuK77vQEfmSjXm
+const PROCESSO = [
+  ['D0', 'Escolher o produto ou a ideia e enviar a foto', 'Felipe'],
+  ['D0', 'Pesquisar concorrentes e estimar o preço de venda', 'Claude'],
+  ['D0', 'Ficha curta, pasta 1001NN em 10 Senembi › 1001 Produtos e 3 cores (cadastradas no ERP)', 'Claude'],
+  ['D0', 'Modelar', 'Felipe'],
+  ['D0', 'Fatiar e colocar para imprimir', 'Felipe'],
+  ['D0', 'Cadastrar no ERP', 'Felipe'],
+  ['D0', 'Criar os próximos passos do produto no OrganicBrain', 'Claude'],
+  ['D+1', 'Verificar e ajustar a peça', 'Felipe'],
+  ['D+1', 'Comparar o preço ideal com o preço sugerido; usar o sugerido quando ficar acima do ideal', 'Claude'],
+  ['D+1', 'Aprovar a peça', 'Felipe'],
+  ['D+1', 'Tirar as fotos e gravar os vídeos', 'Felipe'],
+  ['D+1', 'Montar o vídeo de marketing', 'Claude'],
+  ['D+1', 'Medir e pesar a embalagem', 'Felipe'],
+  ['D+1', 'Enviar fotos e vídeos no chat', 'Felipe'],
+  ['D+1', 'Salvar tudo em Marketing e criar o anuncio.txt', 'Claude'],
+  ['D+2', 'Publicar no Mercado Livre, na Shopee e no site', 'Claude'],
+  ['Diário', 'Pedir 3 ideias por dia ao DUO (Claude Duet)', 'Claude'],
+];
+const PROCESSO_DIAS = [
+  ['D0', 'Pensar e desenvolver', 'A impressão roda à noite.'],
+  ['D+1', 'Validar e fotografar', 'Peça impressa na noite anterior.'],
+  ['D+2', 'Publicar', 'Mercado Livre, Shopee e site.'],
+];
+
+function processoPage(main) {
+  const quem = (r) => h('span', { class: 'resp ' + (r === 'Felipe' ? 'resp-f' : 'resp-c') }, r);
+  main.append(h('div', { class: 'bar' }, h('h1', {}, 'Processo de Produtos')),
+    h('p', { class: 'muted' }, 'Um produto novo por dia. Cada produto passa 3 dias na esteira; a partir do 3º dia sai um produto publicado por dia.'),
+    h('div', { class: 'proc-dias' }, PROCESSO_DIAS.map(([d, t, n]) => h('div', { class: 'proc-dia' }, h('strong', {}, d), h('span', {}, t), h('small', {}, n)))),
+    ...['D0', 'D+1', 'D+2', 'Diário'].map((d) => h('div', { class: 'panel' }, h('h2', {}, d === 'Diário' ? 'Todo dia' : `${d} · ${PROCESSO_DIAS.find(([k]) => k === d)[1]}`),
+      h('ol', { class: 'proc-lista' }, PROCESSO.filter(([dia]) => dia === d).map(([, t, r]) =>
+        h('li', { value: String(PROCESSO.findIndex((x) => x[1] === t) + 1) }, h('span', {}, t), quem(r)))))),
+    h('div', { class: 'panel' }, h('h2', {}, 'Regras'),
+      h('ul', { class: 'proc-regras' },
+        h('li', {}, 'Máximo de 3 cores por produto, escolhidas entre as cores cadastradas no ERP.'),
+        h('li', {}, 'Fotos: a principal em fundo branco, 1200×1200 px; até 9 fotos (limite da Shopee). O mesmo kit serve aos 3 canais.'),
+        h('li', {}, 'Preço do site = preço do Mercado Livre menos o frete do Mercado Livre.'),
+        h('li', {}, 'A esteira começa quando Felipe envia a ideia ou a foto no chat do projeto Senembi T-Store.'),
+        h('li', {}, 'Peça reprovada é reimpressa à noite; a publicação dela atrasa 1 dia.'))));
+}
+
 // ---------- Vendas (Mercado Livre e Shopee) ----------
 const CANAIS = {
   ml: {
@@ -701,6 +745,7 @@ function render() {
   else if (page === 'settings') settingsPage(main);
   else if (page === 'calendar') calendarPage(main);
   else if (page === 'vendas') vendasPage(main);
+  else if (page === 'processo') processoPage(main);
   else pendingPage(main);
   document.title = `${title(page)} · Senembi T-Labs | ERP`;
 }
@@ -716,10 +761,11 @@ const ICONS = {
   projects: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   calendar: '<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
   settings: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><circle cx="12" cy="7.8" r=".9"/>',
+  processo: '<path d="M4 6h10M4 12h7M4 18h10"/><path d="m15 11 2 2 4-4"/><circle cx="18" cy="18" r="2.5"/>',
   vendas: '<path d="M5 8h14l-1.2 11.2a1.5 1.5 0 0 1-1.5 1.3H7.7a1.5 1.5 0 0 1-1.5-1.3z"/><path d="M9 10V7a3 3 0 0 1 6 0v3"/>',
 };
 const TAB_MAIN = [['filaments', 'Filamentos'], ['products', 'Produtos'], ['orders', 'Pedidos'], ['vendas', 'Vendas']];
-const TAB_MORE = ['pending', 'components', 'projects', 'calendar', 'settings'];
+const TAB_MORE = ['pending', 'processo', 'components', 'projects', 'calendar', 'settings'];
 const icon = (k) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = ICONS[k]; return s; };
 
 function renderTabbar() {
