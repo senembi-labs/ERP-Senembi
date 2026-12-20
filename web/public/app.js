@@ -505,7 +505,7 @@ function pendingPage(main) {
     table([['Prazo', (e) => showDate(e.date)], ['Origem', (e) => e.source], ['Tarefa ou entrega', (e) => e.description], ['Status', (e) => e.status]], rows));
 }
 
-// ---------- Processo de Produtos (esteira de 1 produto por dia) ----------
+// ---------- Processo de Produtos (esteira de 2 produtos por semana; cadência alterada em 20/12/2026) ----------
 // Referência fixa, definida por Felipe em 18/12/2026. Doc completo: https://claude.ai/artifact/QSKjT7GySuK77vQEfmSjXm
 const PROCESSO = [
   ['D0', 'Escolher o produto ou a ideia e enviar a foto', 'Felipe'],
@@ -524,20 +524,20 @@ const PROCESSO = [
   ['D+1', 'Enviar fotos e vídeos no chat', 'Felipe'],
   ['D+1', 'Salvar tudo em Marketing e criar o anuncio.txt', 'Claude'],
   ['D+2', 'Publicar no Mercado Livre, na Shopee e no site', 'Claude'],
-  ['Diário', 'Pedir 3 ideias por dia ao DUO (Claude Duet)', 'Claude'],
+  ['Semanal', 'Pedir 3 ideias ao DUO (Claude Duet) antes de cada produto (domingo e quarta)', 'Claude'],
 ];
 const PROCESSO_DIAS = [
-  ['D0', 'Pensar e desenvolver', 'A impressão roda à noite.'],
-  ['D+1', 'Validar e fotografar', 'Peça impressa na noite anterior.'],
-  ['D+2', 'Publicar', 'Mercado Livre, Shopee e site.'],
+  ['D0', 'Pensar e desenvolver', 'Seg (A) e qui (B). Imprime à noite.'],
+  ['D+1', 'Validar e fotografar', 'Ter (A) e sex (B).'],
+  ['D+2', 'Publicar', 'Qua (A) e sáb (B). ML, Shopee e site.'],
 ];
 
 function processoPage(main) {
   const quem = (r) => h('span', { class: 'resp ' + (r === 'Felipe' ? 'resp-f' : 'resp-c') }, r);
   main.append(h('div', { class: 'bar' }, h('h1', {}, 'Processo de Produtos')),
-    h('p', { class: 'muted' }, 'Um produto novo por dia. Cada produto passa 3 dias na esteira; a partir do 3º dia sai um produto publicado por dia.'),
+    h('p', { class: 'muted' }, 'Dois produtos novos por semana. Cada produto passa 3 dias na esteira: Produto A de segunda a quarta, Produto B de quinta a sábado. Domingo e quarta: escolher a ideia do próximo produto.'),
     h('div', { class: 'proc-dias' }, PROCESSO_DIAS.map(([d, t, n]) => h('div', { class: 'proc-dia' }, h('strong', {}, d), h('span', {}, t), h('small', {}, n)))),
-    ...['D0', 'D+1', 'D+2', 'Diário'].map((d) => h('div', { class: 'panel' }, h('h2', {}, d === 'Diário' ? 'Todo dia' : `${d} · ${PROCESSO_DIAS.find(([k]) => k === d)[1]}`),
+    ...['D0', 'D+1', 'D+2', 'Semanal'].map((d) => h('div', { class: 'panel' }, h('h2', {}, d === 'Semanal' ? 'Toda semana' : `${d} · ${PROCESSO_DIAS.find(([k]) => k === d)[1]}`),
       h('ol', { class: 'proc-lista' }, PROCESSO.filter(([dia]) => dia === d).map(([, t, r]) =>
         h('li', { value: String(PROCESSO.findIndex((x) => x[1] === t) + 1) }, h('span', {}, t), quem(r)))))),
     h('div', { class: 'panel' }, h('h2', {}, 'Regras'),
