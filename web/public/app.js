@@ -167,7 +167,7 @@ function product(old) {
         field('Filamentos possíveis', checklist('filament_ids', state.filaments, keep('filament_ids', [])), true),
         field('Peso de filamento por unidade (g)', numInput('weight_g', keep('weight_g', 0))),
         field('Tempo de impressão por unidade (min)', numInput('print_minutes',
-          sameType() ? (old.print_minutes ?? Math.round((Number(old.print_hours) || 0) * 60 * 100) / 100) : 0)),
+          sameType() ? Math.round((old.print_minutes ?? (Number(old.print_hours) || 0) * 60) * 100) / 100 : 0)),
         field('Horas de modelagem por unidade', numInput('labor_hours', keep('labor_hours', 0))),
         field('Hora de modelagem (R$/h)', numInput('hour_rate', keep('hour_rate', s.modeling_hour))));
     } else if (currentType === 'Eletrônico') {
