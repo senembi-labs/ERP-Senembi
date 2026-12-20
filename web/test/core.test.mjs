@@ -76,3 +76,12 @@ test('prefixo de filamento igual ao desktop', () => {
   assert.equal(filamentPrefix('PA-CF', 'Ébano fosco'), 'PACF-EBA');
   assert.equal(filamentPrefix('', ''), 'MAT-SEM');
 });
+
+test('tempo de impressão em minutos, com conversão dos registros antigos em horas', async () => {
+  const { printMinutes } = await import('../src/core.js');
+  assert.equal(printMinutes({ print_minutes: '30' }), 30);
+  assert.equal(printMinutes({ print_minutes: '12,5' }), 12.5);
+  assert.equal(printMinutes({ print_hours: 0.5 }), 30);
+  assert.equal(printMinutes({ print_hours: 2.5, print_minutes: '' }), 150);
+  assert.equal(printMinutes({}), 0);
+});

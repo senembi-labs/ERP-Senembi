@@ -166,7 +166,8 @@ function product(old) {
       detail.replaceChildren(
         field('Filamentos possíveis', checklist('filament_ids', state.filaments, keep('filament_ids', [])), true),
         field('Peso de filamento por unidade (g)', numInput('weight_g', keep('weight_g', 0))),
-        field('Tempo de impressão por unidade (h)', numInput('print_hours', keep('print_hours', 0))),
+        field('Tempo de impressão por unidade (min)', numInput('print_minutes',
+          sameType() ? (old.print_minutes ?? Math.round((Number(old.print_hours) || 0) * 60 * 100) / 100) : 0)),
         field('Horas de modelagem por unidade', numInput('labor_hours', keep('labor_hours', 0))),
         field('Hora de modelagem (R$/h)', numInput('hour_rate', keep('hour_rate', s.modeling_hour))));
     } else if (currentType === 'Eletrônico') {
@@ -182,7 +183,7 @@ function product(old) {
         field('Horas de montagem/integração', numInput('assembly_hours', keep('assembly_hours', 0))),
         field('Hora técnica (R$/h)', numInput('hour_rate', keep('hour_rate', s.technical_hour))));
     }
-    detail.append(h('div', { class: 'note' }, 'O orçamento é recalculado ao salvar. Custo = materiais + energia + trabalho + custo adicional; preço = custo × (1 + lucro/100).'));
+    detail.append(h('div', { class: 'note' }, 'O orçamento é recalculado ao salvar. Materiais = filamento (peso × valor do carretel ÷ peso do carretel, usando o filamento mais caro por grama entre os marcados) + custo adicional. Custo = materiais + energia + trabalho; preço = custo × (1 + lucro/100).'));
     simulate();
   }
   const collect = () => {
@@ -199,8 +200,12 @@ function product(old) {
     simulate.t = setTimeout(async () => {
       try {
         const q = await api('/api/produtos/simular', 'POST', collect());
-        quote.replaceChildren(...[['Materiais', q.material], ['Energia', q.energy], ['Trabalho', q.labor], ['Custo', q.cost], ['Preço sugerido', q.sale]]
-          .map(([l, v]) => h('div', {}, h('small', {}, l), h('b', {}, money(v)))));
+        // Materiais = filamento (ou componentes/produtos) + custo adicional (embalagem, parafuso...).
+        const extra = Number(q.additional_cost) || 0;
+        const base = Math.round((q.material - extra) * 100) / 100;
+        const detalhe = extra ? `${currentType === 'Impresso' ? 'filamento' : 'itens'} ${money(base)} + adicional ${money(extra)}` : '';
+        quote.replaceChildren(...[['Materiais', q.material, detalhe], ['Energia', q.energy], ['Trabalho', q.labor], ['Custo', q.cost], ['Preço sugerido', q.sale]]
+          .map(([l, v, d]) => h('div', {}, h('small', {}, l), h('b', {}, money(v)), d ? h('small', {}, d) : null)));
       } catch (e) { quote.replaceChildren(h('div', { class: 'full' }, h('small', {}, 'Prévia do orçamento'), h('span', {}, e.message))); }
     }, 350);
   }

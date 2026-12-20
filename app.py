@@ -457,7 +457,10 @@ class ERP:
                 filaments = self.store.all('filaments')
                 state['selected'] = self.multi_select(detail, 'Filamentos possíveis', filaments, get('filament_ids', []))
                 state['weight'] = entry(detail, 'Peso de filamento por unidade (g)', get('weight_g', '0'))
-                state['hours'] = entry(detail, 'Tempo de impressão por unidade (h)', get('print_hours', '0'))
+                minutes = get('print_minutes', None)
+                if minutes is None:  # registro antigo, só em horas
+                    minutes = round(float(get('print_hours', 0) or 0) * 60, 2)
+                state['minutes'] = entry(detail, 'Tempo de impressão por unidade (min)', f'{float(minutes):g}')
                 state['labor_hours'] = entry(detail, 'Horas de modelagem por unidade', get('labor_hours', '0'))
                 state['hour_rate'] = entry(detail, 'Hora de modelagem (R$/h)', get('hour_rate', self.store.setting('modeling_hour')))
             elif mode == 'Eletrônico':
@@ -474,7 +477,8 @@ class ERP:
                 state['hours'] = entry(detail, 'Horas de montagem/integração', get('assembly_hours', '0'))
                 state['hour_rate'] = entry(detail, 'Hora técnica (R$/h)', get('hour_rate', self.store.setting('technical_hour')))
             form_note(detail, 'O orçamento é recalculado ao salvar. '
-                      'Custo = materiais + energia + trabalho + custo adicional; '
+                      'Materiais = filamento (peso × valor do carretel ÷ peso do carretel) + custo adicional. '
+                      'Custo = materiais + energia + trabalho; '
                       'preço = custo × (1 + lucro/100).')
         kind.trace_add('write', draw)
         draw()
@@ -498,11 +502,12 @@ class ERP:
             payload = {'type': mode, 'profit': float(m)}
             if mode == 'Impresso':
                 items = state['selected']()
-                quote = print_quote(items, state['weight'].get(), state['hours'].get(),
+                minutes = number(state['minutes'].get(), 'Tempo de impressão (min)')
+                quote = print_quote(items, state['weight'].get(), minutes / 60,
                     self.store.setting('kwh'), self.store.setting('printer_w'), m,
                     state['labor_hours'].get(), state['hour_rate'].get())
                 payload.update(filament_ids=[i['id'] for i in items], weight_g=float(number(state['weight'].get())),
-                    print_hours=float(number(state['hours'].get())), labor_hours=float(number(state['labor_hours'].get())),
+                    print_minutes=float(minutes), print_hours=float(minutes / 60), labor_hours=float(number(state['labor_hours'].get())),
                     hour_rate=float(number(state['hour_rate'].get())), worst_code=quote['worst_code'])
             elif mode == 'Eletrônico':
                 items = state['parts']()

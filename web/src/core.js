@@ -119,6 +119,13 @@ export function mechatronicQuote(products, hours, hourRate, profit) {
     cost: amount(cost), sale: amount(cost * (1 + number(profit) / 100)) };
 }
 
+// Minutos de impressão: usa print_minutes; registros antigos (só print_hours) são convertidos de horas.
+export function printMinutes(input) {
+  const raw = input?.print_minutes;
+  if (raw !== undefined && raw !== null && String(raw).trim() !== '') return number(raw, 'Tempo de impressão (min)');
+  return Math.round(number(input?.print_hours ?? 0, 'Tempo de impressão') * 60 * 1e6) / 1e6;
+}
+
 export function addProductCost(quote, extra, profit) {
   const add = number(extra, 'Custo adicional');
   const result = { ...quote };
@@ -309,10 +316,12 @@ export class Store {
     let quote;
     if (type === 'Impresso') {
       const items = await this.byIds('filaments', input.filament_ids);
-      quote = printQuote(items, input.weight_g, input.print_hours, await this.setting('kwh'),
+      // Tempo de impressão é digitado em minutos; print_hours continua gravado para o app desktop antigo.
+      const minutes = printMinutes(input);
+      quote = printQuote(items, input.weight_g, minutes / 60, await this.setting('kwh'),
         await this.setting('printer_w'), m, input.labor_hours, input.hour_rate);
       Object.assign(payload, { filament_ids: items.map((i) => i.id), weight_g: number(input.weight_g),
-        print_hours: number(input.print_hours), labor_hours: number(input.labor_hours),
+        print_minutes: minutes, print_hours: minutes / 60, labor_hours: number(input.labor_hours),
         hour_rate: number(input.hour_rate), worst_code: quote.worst_code });
     } else if (type === 'Eletrônico') {
       const list = Array.isArray(input.parts) ? input.parts : [];
