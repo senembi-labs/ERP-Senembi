@@ -339,9 +339,14 @@ export class Store {
       Object.assign(payload, { product_ids: items.map((i) => i.id), assembly_hours: number(input.assembly_hours),
         hour_rate: number(input.hour_rate) });
     }
+    // Itens adicionais: quantidade por unidade × custo de cada item (registros antigos sem quantidade = 1).
+    const qtyRaw = input.additional_qty;
+    const addQty = qtyRaw === undefined || qtyRaw === null || String(qtyRaw).trim() === ''
+      ? 1 : number(qtyRaw, 'Quantidade de itens adicionais');
+    const addCost = number(input.additional_cost, 'Custo adicional');
     Object.assign(payload, { additional_items: text(input.additional_items),
-      additional_cost: number(input.additional_cost, 'Custo adicional') });
-    return Object.assign(payload, addProductCost(quote, input.additional_cost, m));
+      additional_qty: addQty, additional_cost: addCost });
+    return Object.assign(payload, addProductCost(quote, addQty * addCost, m));
   }
 
   async saveProduct(input, id) {

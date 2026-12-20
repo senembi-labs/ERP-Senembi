@@ -235,6 +235,31 @@ test('produto salvo pela web guarda estoque e anúncios', async () => {
     print_hours: 1, labor_hours: 0, hour_rate: 0, additional_cost: 0, stock: '1,5' }, null), UserError);
 });
 
+test('produto: minutos de impressão, quantidade de itens adicionais e duplicar com código seguinte', async () => {
+  const { db, store } = await preparar();
+  await db.prepare("INSERT INTO records(id,kind,code,name,payload) VALUES (48,'filaments','PETG-PRE-00017','Preto',?)")
+    .bind(JSON.stringify({ material: 'PETG', reel_g: 1000, value: 66, density: 1.24 })).run();
+  const base = { name: 'Base', type: 'Impresso', profit: 30, filament_ids: [48], weight_g: 9,
+    print_minutes: '30', labor_hours: 0, hour_rate: 100, additional_items: 'Embalagem', additional_cost: '0,20', stock: 0 };
+  const id = await store.saveProduct({ ...base, additional_qty: '2' }, null);
+  const p = await store.get(id);
+  assert.equal(p.print_minutes, 30);
+  assert.equal(p.print_hours, 0.5);
+  const hora = await store.productQuote({ ...base, print_minutes: undefined, print_hours: 0.5 });
+  assert.equal(p.energy, hora.energy); // 30 min = 0,5 h
+  assert.equal(p.material, 0.99); // 9 g × 66/1000 = 0,59 + 2 × 0,20
+  // Sem quantidade (registro antigo) = 1 item adicional.
+  const antigo = await store.productQuote({ ...base, additional_qty: undefined, print_minutes: undefined, print_hours: 0.5 });
+  assert.equal(antigo.material, 0.79);
+  assert.equal(antigo.print_minutes, 30);
+  // Duplicar = POST com os dados do produto, sem código: ganha o código seguinte.
+  const copia = await store.saveProduct({ ...p, name: 'Base (cópia)', stock: 0, ml_items: '', shopee_items: '' }, null);
+  const c = await store.get(copia);
+  assert.notEqual(c.code, p.code);
+  assert.equal(Number(c.code.slice(4)), Number(p.code.slice(4)) + 1);
+  assert.equal(c.material, p.material);
+});
+
 test('valor recebido: venda menos tarifa e frete do vendedor, sem custo de produção', async () => {
   const { db } = await preparar();
   const sent = [];

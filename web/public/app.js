@@ -183,7 +183,7 @@ function product(old) {
         field('Horas de montagem/integração', numInput('assembly_hours', keep('assembly_hours', 0))),
         field('Hora técnica (R$/h)', numInput('hour_rate', keep('hour_rate', s.technical_hour))));
     }
-    detail.append(h('div', { class: 'note' }, 'O orçamento é recalculado ao salvar. Materiais = filamento (peso × valor do carretel ÷ peso do carretel, usando o filamento mais caro por grama entre os marcados) + custo adicional. Custo = materiais + energia + trabalho; preço = custo × (1 + lucro/100).'));
+    detail.append(h('div', { class: 'note' }, 'O orçamento é recalculado ao salvar. Materiais = filamento (peso × valor do carretel ÷ peso do carretel, usando o filamento mais caro por grama entre os marcados) + itens adicionais (quantidade × custo de cada). Custo = materiais + energia + trabalho; preço = custo × (1 + lucro/100).'));
     simulate();
   }
   const collect = () => {
@@ -201,9 +201,11 @@ function product(old) {
       try {
         const q = await api('/api/produtos/simular', 'POST', collect());
         // Materiais = filamento (ou componentes/produtos) + custo adicional (embalagem, parafuso...).
-        const extra = Number(q.additional_cost) || 0;
+        const qtd = Number(q.additional_qty ?? 1) || 0;
+        const extra = Math.round(qtd * (Number(q.additional_cost) || 0) * 100) / 100;
         const base = Math.round((q.material - extra) * 100) / 100;
-        const detalhe = extra ? `${currentType === 'Impresso' ? 'filamento' : 'itens'} ${money(base)} + adicional ${money(extra)}` : '';
+        const adic = qtd === 1 ? money(extra) : `${br(qtd)} × ${money(q.additional_cost)}`;
+        const detalhe = extra ? `${currentType === 'Impresso' ? 'filamento' : 'itens'} ${money(base)} + adicional ${adic}` : '';
         quote.replaceChildren(...[['Materiais', q.material, detalhe], ['Energia', q.energy], ['Trabalho', q.labor], ['Custo', q.cost], ['Preço sugerido', q.sale]]
           .map(([l, v, d]) => h('div', {}, h('small', {}, l), h('b', {}, money(v)), d ? h('small', {}, d) : null)));
       } catch (e) { quote.replaceChildren(h('div', { class: 'full' }, h('small', {}, 'Prévia do orçamento'), h('span', {}, e.message))); }
@@ -217,8 +219,9 @@ function product(old) {
     field('Lucro sobre o custo (%)', numInput('profit', g('profit', s.profit)), true),
     section('Composição e produção'), detail,
     section('Itens adicionais'),
+    field('Quantidade por unidade do produto', numInput('additional_qty', g('additional_qty', 1))),
     field('Descrição (bucha, parafuso...)', input('additional_items', g('additional_items'))),
-    field('Custo adicional por unidade (R$)', numInput('additional_cost', g('additional_cost', 0))),
+    field('Custo de cada item adicional (R$)', numInput('additional_cost', g('additional_cost', 0))),
     section('Estoque e vendas online'),
     field('Estoque (unidades prontas)', input('stock', g('stock', 0), { inputmode: 'numeric' })),
     field('Anúncios do Mercado Livre (MLB…, separados por vírgula)', input('ml_items', (g('ml_items', []) || []).join(', '), { placeholder: 'MLB1234567890' })),
@@ -330,13 +333,51 @@ const COLUMNS = {
   components: [['Código', (r) => r.code], ['Nome', (r) => r.name], ['Descrição', (r) => r.description],
     ['Qtd/pacote', (r) => r.quantity, 'num'], ['Valor/pacote', (r) => money(r.package_value), 'num'], ['Fornecedor', (r) => r.supplier]],
   products: [['Código', (r) => r.code], ['Produto', (r) => r.name], ['Tipo', (r) => r.type],
-    ['Custo', (r) => money(r.cost), 'num'], ['Preço sugerido', (r) => money(r.sale), 'num'], ['Estoque', (r) => r.stock ?? 0, 'num']],
+    ['Custo', (r) => money(r.cost), 'num'], ['Preço sugerido', (r) => money(r.sale), 'num'], ['Estoque', (r) => r.stock ?? 0, 'num'], ['', (r) => rowMenu(r, [['Duplicar', () => duplicateProduct(r)]]), 'acts-col']],
   orders: [['OP', (r) => r.code], ['Cliente', (r) => r.name], ['Produtos', (r) => r.summary], ['Entrega', (r) => showDate(r.due)],
     ['Cobrança', (r) => money(r.charge), 'num'], ['Status', (r) => r.status], ['Pagamento', (r) => r.payment]],
   projects: [['Código', (r) => r.code], ['Projeto', (r) => r.name], ['Cliente', (r) => r.client], ['Prazo', (r) => showDate(r.due)],
     ['Orçamento', (r) => money(r.sale), 'num'], ['Status', (r) => r.status]],
 };
 const EDITORS = { filaments: filament, components: component, products: product, orders: order, projects: project };
+
+// Menu "⋮" de uma linha da tabela: não abre o editor ao clicar.
+function rowMenu(row, actions) {
+  const menu = h('div', { class: 'rowmenu-list', hidden: true, role: 'menu' });
+  const btn = h('button', { class: 'rowmenu-btn', type: 'button', 'aria-label': 'Mais ações', 'aria-haspopup': 'menu' }, '⋮');
+  const close = () => { menu.hidden = true; document.removeEventListener('click', close); };
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = menu.hidden;
+    document.querySelectorAll('.rowmenu-list').forEach((m) => { m.hidden = true; });
+    menu.hidden = !open;
+    if (open) {
+      // Posição fixa: a tabela rola na horizontal e cortaria um menu absoluto.
+      const b = btn.getBoundingClientRect();
+      menu.style.top = `${Math.min(b.bottom + 4, innerHeight - menu.offsetHeight - 8)}px`;
+      menu.style.right = `${Math.max(8, innerWidth - b.right)}px`;
+      setTimeout(() => {
+        document.addEventListener('click', close);
+        addEventListener('scroll', close, { once: true, capture: true });
+      }, 250);
+    }
+  });
+  menu.append(...actions.map(([label, fn]) => h('button', { type: 'button', role: 'menuitem',
+    onclick: (e) => { e.stopPropagation(); close(); fn(); } }, label)));
+  return h('div', { class: 'rowmenu', onclick: (e) => e.stopPropagation(), onkeydown: (e) => e.stopPropagation() }, btn, menu);
+}
+
+// Duplicar produto: mesma composição, código seguinte, sem estoque nem anúncios vinculados.
+async function duplicateProduct(r) {
+  const body = { ...r, name: `${r.name} (cópia)`, stock: 0, ml_items: '', shopee_items: '' };
+  delete body.id; delete body.code;
+  try {
+    const { id } = await api('/api/registros/products', 'POST', body);
+    await reload();
+    const novo = state.products.find((p) => p.id === id);
+    toast(`Produto duplicado${novo ? ' como ' + novo.code : ''}.`);
+  } catch (e) { toast(e.message); }
+}
 
 function table(columns, rows, onClick) {
   return h('div', { class: 'tablewrap' }, h('table', {},

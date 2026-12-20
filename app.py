@@ -483,8 +483,9 @@ class ERP:
         kind.trace_add('write', draw)
         draw()
         form_section(d.content, 'Itens adicionais')
+        additional_qty = entry(d.content, 'Quantidade por unidade do produto', f"{float(get('additional_qty', 1) or 0):g}")
         additional_items = entry(d.content, 'Descrição (bucha, parafuso...)', get('additional_items'))
-        additional_cost = entry(d.content, 'Custo adicional por unidade (R$)',
+        additional_cost = entry(d.content, 'Custo de cada item adicional (R$)',
                                 get('additional_cost', '0'))
         form_section(d.content, 'Estoque e vendas online')
         stock = entry(d.content, 'Estoque (unidades prontas)', get('stock', 0))
@@ -526,9 +527,11 @@ class ERP:
                          'cost': amount(cost), 'sale': amount(cost * (1+m/100))}
                 payload.update(product_ids=[i['id'] for i in items], assembly_hours=float(number(state['hours'].get())),
                                hour_rate=float(number(state['hour_rate'].get())))
+            add_qty = number(additional_qty.get() or '1', 'Quantidade de itens adicionais')
+            add_cost = number(additional_cost.get(), 'Custo adicional')
             payload.update(additional_items=additional_items.get().strip(),
-                           additional_cost=float(number(additional_cost.get(), 'Custo adicional')))
-            payload.update(add_product_cost(quote, additional_cost.get(), m))
+                           additional_qty=float(add_qty), additional_cost=float(add_cost))
+            payload.update(add_product_cost(quote, add_qty * add_cost, m))
             payload.update(stock=int(units), ml_items=linked, shopee_items=linked_shopee)
             self.store.save('products', name.get(), payload, id_=get('id') or None)
         d.save_button(save)

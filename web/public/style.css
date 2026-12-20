@@ -272,3 +272,12 @@ dialog::backdrop { background: rgba(8, 20, 17, .55); }
 .proc-lista li{padding:8px 0;border-bottom:1px solid var(--border)}
 .proc-lista li:last-child{border-bottom:0}
 .proc-lista li>span:first-child{margin-right:8px}
+/* Menu "⋮" das linhas (Produtos: Duplicar) */
+td.acts-col, th.acts-col { width: 1%; padding-left: 0; padding-right: 6px; }
+.rowmenu { position: relative; display: inline-block; }
+.rowmenu-btn { background: none; border: 0; color: var(--muted); font-size: 22px; line-height: 1; padding: 4px 10px; cursor: pointer; border-radius: 6px; }
+.rowmenu-btn:hover, .rowmenu-btn:focus-visible { background: var(--field); color: inherit; }
+.rowmenu-list { position: fixed; z-index: 50; min-width: 140px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.4); padding: 4px; }
+.rowmenu-list button { display: block; width: 100%; text-align: left; background: none; border: 0; color: inherit; font: inherit; padding: 9px 12px; border-radius: 6px; cursor: pointer; }
+.rowmenu-list button:hover { background: var(--field); }
+.quote div small + b + small { display: block; font-size: 12px; margin-top: 2px; }
