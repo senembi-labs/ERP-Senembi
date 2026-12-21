@@ -519,7 +519,7 @@ const PROCESSO = [
   ['D+1', 'Definir o preço final: um pouco abaixo do preço de mercado, desde que acima do preço sugerido do ERP', 'Claude'],
   ['D+1', 'Aprovar a peça', 'Felipe'],
   ['D+1', 'Tirar as fotos e gravar os vídeos', 'Felipe'],
-  ['D+1', 'Montar o vídeo de marketing', 'Claude'],
+  ['D+1', 'Criar o vídeo de marketing (Dark Claude, outro projeto)', 'Felipe'],
   ['D+1', 'Medir e pesar a embalagem', 'Felipe'],
   ['D+1', 'Enviar fotos e vídeos no chat', 'Felipe'],
   ['D+1', 'Salvar tudo em Marketing e criar o anuncio.txt', 'Claude'],
