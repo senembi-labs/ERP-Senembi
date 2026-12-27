@@ -1,14 +1,13 @@
 // ERP Senembi — Cloudflare Worker
 // 1) Pede usuário e senha (ERP_USUARIO / ERP_SENHA) para tudo: páginas e API.
 // 2) /api/*: cadastros, orçamentos, Kanban, parâmetros, importação e exportação no D1 (binding DB).
-// 3) /ml/*, /shopee/* e /tiktok/*: login e avisos de venda (src/mercadolivre.js, src/shopee.js, src/tiktok.js).
+// 3) /ml/* e /shopee/*: login e avisos de venda do Mercado Livre e da Shopee (src/mercadolivre.js, src/shopee.js).
 //    /site/*: pedidos (webhook do WooCommerce) e visitas/carrinhos da loja virtual senembi.com.br (src/site.js).
 // 4) O resto vem da pasta public/ (binding ASSETS).
 import { DEFAULT_RATES, KINDS, Store, UserError } from './core.js';
 import * as ML from './mercadolivre.js';
 import * as SP from './shopee.js';
 import * as SITE from './site.js';
-import * as TT from './tiktok.js';
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
@@ -147,7 +146,6 @@ async function api(request, env, path, ctx) {
   }
   if (path.startsWith('/api/ml/')) return apiMercadoLivre(request, env, path, m);
   if (path.startsWith('/api/shopee/')) return apiShopee(request, env, path, m);
-  if (path.startsWith('/api/tiktok/')) return apiTiktok(request, env, path, m);
   if (path === '/api/site/estado' && m === 'GET') return json(await SITE.estado(env, env.DB, new URL(request.url).origin));
   if (path === '/api/site/buscar' && m === 'POST') return json(await SITE.atualizar(env, env.DB));
   if (path === '/api/site/lidas' && m === 'POST') { await SITE.marcarLidas(env.DB); return json({ ok: true }); }
@@ -191,18 +189,6 @@ async function apiShopee(request, env, path, m) {
   return json({ erro: 'Rota não encontrada.' }, 404);
 }
 
-async function apiTiktok(request, env, path, m) {
-  const db = env.DB;
-  if (path === '/api/tiktok/estado' && m === 'GET') return json(await TT.estado(env, db, new URL(request.url).origin));
-  if (path === '/api/tiktok/buscar' && m === 'POST') return json(await TT.buscarVendasRecentes(env, db, 7));
-  if (path === '/api/tiktok/desconectar' && m === 'POST') {
-    await TT.garantirTabelas(db);
-    await db.prepare("DELETE FROM integracoes WHERE key='tiktok_auth'").run();
-    return json({ ok: true });
-  }
-  return json({ erro: 'Rota não encontrada.' }, 404);
-}
-
 // Shopee: /shopee/notificacoes é pública (a Shopee chama sem login) e confere a assinatura do push
 // (cabeçalho Authorization). A Shopee exige resposta 2xx com corpo vazio, rápida: processa depois.
 async function shopeeRotas(request, env, ctx, url) {
@@ -232,42 +218,6 @@ async function shopeeRotas(request, env, ctx, url) {
     try {
       await SP.garantirTabelas(env.DB);
       await SP.concluirLogin(env, env.DB, code, url.searchParams.get('shop_id'));
-    } catch (e) {
-      console.error(e);
-      return new Response(`Não foi possível conectar: ${e.message}`, { status: 502 });
-    }
-    return new Response(null, { status: 303, headers: { Location: '/#vendas', 'Cache-Control': 'no-store' } });
-  }
-  return new Response('Não encontrado.', { status: 404 });
-}
-
-// TikTok Shop: /tiktok/notificacoes é pública e confere a assinatura do webhook (cabeçalho Authorization).
-async function tiktokRotas(request, env, ctx, url) {
-  if (url.pathname === '/tiktok/notificacoes') {
-    if (request.method === 'POST' && env.DB && TT.configurado(env)) {
-      const texto = await request.text();
-      ctx.waitUntil(TT.receberAviso(env, env.DB, texto, request.headers.get('Authorization'))
-        .catch((e) => console.error('TikTok aviso', e)));
-    }
-    return json({ ok: true });
-  }
-  if (!(await sessaoValida(request, env))) return new Response(null, { status: 303, headers: { Location: '/login' } });
-  if (!TT.configurado(env)) return new Response('Crie TIKTOK_APP_KEY, TIKTOK_APP_SECRET e TIKTOK_SERVICE_ID no Cloudflare antes de conectar.', { status: 503 });
-  if (url.pathname === '/tiktok/conectar') {
-    const exp = String(Date.now() + 15 * 60000);
-    const state = `${exp}.${await hmac(env, 'tiktok:' + exp)}`;
-    return new Response(null, { status: 303, headers: { Location: TT.urlAutorizacao(env, state), 'Cache-Control': 'no-store' } });
-  }
-  if (url.pathname === '/tiktok/retorno') {
-    const [exp, sig] = String(url.searchParams.get('state') || '').split('.');
-    if (!exp || !sig || !(Number(exp) > Date.now()) || !(await iguais(sig, await hmac(env, 'tiktok:' + exp)))) {
-      return new Response('Pedido de conexão expirado ou inválido. Volte ao ERP e clique em Conectar de novo.', { status: 400 });
-    }
-    const code = url.searchParams.get('code') || url.searchParams.get('auth_code');
-    if (!code) return new Response('O TikTok não autorizou (sem código).', { status: 400 });
-    try {
-      await TT.garantirTabelas(env.DB);
-      await TT.concluirLogin(env, env.DB, code);
     } catch (e) {
       console.error(e);
       return new Response(`Não foi possível conectar: ${e.message}`, { status: 502 });
@@ -400,7 +350,6 @@ export default {
     if (url.pathname === '/api/sync') return sincronizar(request, env);
     if (url.pathname.startsWith('/ml/')) return mercadoLivre(request, env, ctx, url);
     if (url.pathname.startsWith('/shopee/')) return shopeeRotas(request, env, ctx, url);
-    if (url.pathname.startsWith('/tiktok/')) return tiktokRotas(request, env, ctx, url);
     if (url.pathname.startsWith('/site/')) return siteRotas(request, env, ctx, url);
     // Ícones e manifest ficam sem login: o iOS busca o apple-touch-icon sem cookie.
     if (ARQUIVOS_PUBLICOS.has(url.pathname)) return env.ASSETS.fetch(request);
@@ -437,7 +386,6 @@ export default {
     if (!env.DB) return;
     if (ML.configurado(env)) ctx.waitUntil(ML.buscarVendasRecentes(env, env.DB, 2).catch((e) => console.error('ML cron', e)));
     if (SP.configurado(env)) ctx.waitUntil(SP.buscarVendasRecentes(env, env.DB, 2).catch((e) => console.error('Shopee cron', e)));
-    if (TT.configurado(env)) ctx.waitUntil(TT.buscarVendasRecentes(env, env.DB, 2).catch((e) => console.error('TikTok cron', e)));
     ctx.waitUntil(SITE.atualizar(env, env.DB).catch((e) => console.error('Site cron', e)));
   },
 };
