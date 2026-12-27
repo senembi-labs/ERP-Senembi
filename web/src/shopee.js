@@ -30,11 +30,11 @@ export async function garantirTabelas(db) {
   esquemaPronto = true;
 }
 
-async function ler(db, key) {
+export async function ler(db, key) {
   const row = await db.prepare('SELECT value FROM integracoes WHERE key=?').bind(key).first();
   return row ? JSON.parse(row.value) : null;
 }
-async function gravar(db, key, value) {
+export async function gravar(db, key, value) {
   if (value == null) return db.prepare('DELETE FROM integracoes WHERE key=?').bind(key).run();
   return db.prepare('INSERT INTO integracoes VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
     .bind(key, JSON.stringify(value)).run();
