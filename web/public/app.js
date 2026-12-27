@@ -226,7 +226,6 @@ function product(old) {
     field('Estoque (unidades prontas)', input('stock', g('stock', 0), { inputmode: 'numeric' })),
     field('Anúncios do Mercado Livre (MLB…, separados por vírgula)', input('ml_items', (g('ml_items', []) || []).join(', '), { placeholder: 'MLB1234567890' })),
     field('Anúncios da Shopee (número ou link, separados por vírgula)', input('shopee_items', (g('shopee_items', []) || []).join(', '), { placeholder: '23456789012' })),
-    field('Anúncios do TikTok Shop (número ou link, separados por vírgula)', input('tiktok_items', (g('tiktok_items', []) || []).join(', '), { placeholder: '1729400000000000000' })),
     h('p', { class: 'note full' }, 'Cada venda paga de um anúncio vinculado cria um pedido e baixa o estoque. Também vincula sozinho quando o SKU do anúncio é o código do produto (ex.: ' + (old?.code || 'PRD-00001') + ').'),
     section('Prévia do orçamento'), quote);
   openDialog('Produto' + (old ? ` · ${old.code}` : ''), body, {
@@ -370,7 +369,7 @@ function rowMenu(row, actions) {
 
 // Duplicar produto: mesma composição, código seguinte, sem estoque nem anúncios vinculados.
 async function duplicateProduct(r) {
-  const body = { ...r, name: `${r.name} (cópia)`, stock: 0, ml_items: '', shopee_items: '', tiktok_items: '' };
+  const body = { ...r, name: `${r.name} (cópia)`, stock: 0, ml_items: '', shopee_items: '' };
   delete body.id; delete body.code;
   try {
     const { id } = await api('/api/registros/products', 'POST', body);
@@ -550,7 +549,7 @@ function processoPage(main) {
         h('li', {}, 'Peça reprovada é reimpressa à noite; a publicação dela atrasa 1 dia.'))));
 }
 
-// ---------- Vendas (Mercado Livre, Shopee e TikTok Shop) ----------
+// ---------- Vendas (Mercado Livre e Shopee) ----------
 const CANAIS = {
   ml: {
     nome: 'Mercado Livre', de: 'do Mercado Livre', api: '/api/ml', conectar: '/ml/conectar', campo: 'ml_items', venda: (v) => '#' + v.order_id,
@@ -583,21 +582,6 @@ const CANAIS = {
     entrar: 'Entre com a conta de vendedor da Shopee e autorize o app.',
   },
 };
-CANAIS.tiktok = {
-  nome: 'TikTok', de: 'do TikTok Shop', api: '/api/tiktok', conectar: '/tiktok/conectar', campo: 'tiktok_items', venda: (v) => v.order_id,
-  status: { UNPAID: 'Aguardando pagamento', ON_HOLD: 'Em espera', AWAITING_SHIPMENT: 'A enviar', PARTIALLY_SHIPPING: 'Enviada em parte',
-    AWAITING_COLLECTION: 'Aguardando coleta', IN_TRANSIT: 'Em trânsito', DELIVERED: 'Entregue', COMPLETED: 'Concluída', CANCELLED: 'Cancelada' },
-  app: (st) => [h('strong', {}, 'App no TikTok Shop Partner Center'),
-    st.configurado ? h('p', { class: 'muted' }, 'TIKTOK_APP_KEY, TIKTOK_APP_SECRET e TIKTOK_SERVICE_ID configurados.')
-      : h('p', { class: 'muted' }, 'Crie um app "Custom" em partner.tiktokshop.com (exige loja no TikTok Shop, com CNPJ) e grave TIKTOK_APP_KEY, TIKTOK_APP_SECRET e TIKTOK_SERVICE_ID no Cloudflare.'),
-    h('p', { class: 'muted' }, 'Redirect URL do app:'), copiar(st.retorno),
-    h('p', { class: 'muted' }, 'Webhook URL (ligue Order status change):'), copiar(st.notificacoes)],
-  envio: (v) => ({ AWAITING_SHIPMENT: 'pendente', PARTIALLY_SHIPPING: 'pendente', AWAITING_COLLECTION: 'pendente',
-    IN_TRANSIT: 'enviado', DELIVERED: 'entregue', COMPLETED: 'entregue' })[v.status] || '',
-  conta: (c) => `Conectada: ${c.loja || 'loja ' + c.shop_id}.${c.revogada ? ' A autorização venceu ou foi cancelada: conecte de novo.' : ''}`,
-  entrar: 'Entre com a conta de vendedor do TikTok Shop e autorize o app.',
-  nota: 'Valor recebido: repasse do TikTok, já sem tarifas e frete. Até o repasse fechar, conta o total da venda.',
-};
 CANAIS.site = {
   nome: 'Site', de: 'do site', api: '/api/site', venda: (v) => '#' + v.order_id,
   status: { pending: 'Aguardando pagamento', 'on-hold': 'Aguardando pagamento', processing: 'Paga', completed: 'Concluída',
@@ -608,7 +592,7 @@ const copiar = (txt) => h('div', { class: 'ml-url' }, h('code', {}, txt),
   h('button', { class: 'btn small', type: 'button', onclick: () => navigator.clipboard.writeText(txt).then(() => toast('Copiado.')) }, 'Copiar'));
 let canalAtual = CANAIS[localStorage.getItem('vendas_canal')] ? localStorage.getItem('vendas_canal') : 'ml';
 // Coluna Status: situação do envio; venda ainda não paga mostra o pagamento (ex.: Aguardando pagamento).
-const NAO_PAGAS = new Set(['payment_required', 'payment_in_process', 'partially_paid', 'UNPAID', 'ON_HOLD', 'pending', 'on-hold']);
+const NAO_PAGAS = new Set(['payment_required', 'payment_in_process', 'partially_paid', 'UNPAID', 'pending', 'on-hold']);
 const CANCELADAS = new Set(['cancelled', 'invalid', 'pending_cancel', 'CANCELLED', 'IN_CANCEL', 'refunded', 'failed']);
 function statusVenda(c, v) {
   if (CANCELADAS.has(v.status)) return h('span', { class: 'envio cancelado' }, c.status[v.status] || 'Cancelada');
@@ -664,7 +648,7 @@ async function canalPage(body, k, gear) {
 
   const vendas = painelVendas(c, st, 'Últimas vendas',
     st.conta ? act('Buscar vendas agora', async () => { const r = await api(`${c.api}/buscar`, 'POST'); render(); return `${r.revisadas} vendas revisadas, ${r.novas} novas.`; }) : null);
-  const resumo = painelFaturamento(st, c.nota || 'Valor recebido: venda menos tarifa e frete do marketplace.');
+  const resumo = painelFaturamento(st, 'Valor recebido: venda menos tarifa e frete do marketplace.');
   body.replaceChildren(passos, vendas, resumo);
 }
 

@@ -14,7 +14,7 @@ from tkinter import font as tkfont
 
 from backup import Backup
 from core import (DEFAULT_RATES, Store, add_product_cost, amount, data_dir, display_date,
-                  electronic_quote, energy_cost, iso_date, ml_items, money, number, print_quote, shopee_items, tiktok_items)
+                  electronic_quote, energy_cost, iso_date, ml_items, money, number, print_quote, shopee_items)
 from sync import SyncConfig, synchronize
 from updater import check_and_stage, launch_cached, read_config
 
@@ -491,15 +491,13 @@ class ERP:
         stock = entry(d.content, 'Estoque (unidades prontas)', get('stock', 0))
         listings = entry(d.content, 'Anúncios do Mercado Livre (MLB...)', ', '.join(get('ml_items', []) or []))
         shopee = entry(d.content, 'Anúncios da Shopee (número ou link)', ', '.join(get('shopee_items', []) or []))
-        tiktok = entry(d.content, 'Anúncios do TikTok Shop (número ou link)', ', '.join(get('tiktok_items', []) or []))
-        form_note(d.content, 'As vendas pagas no Mercado Livre, na Shopee e no TikTok Shop baixam este estoque e viram pedido (pela versão web). '
+        form_note(d.content, 'As vendas pagas no Mercado Livre e na Shopee baixam este estoque e viram pedido (pela versão web). '
                   'Também vincula sozinho quando o SKU do anúncio é o código do produto.')
         def save():
             units = number(stock.get(), 'Estoque', minimum=-1e9)
             if units != int(units): raise ValueError('O estoque deve ser um número inteiro.')
             linked = ml_items(listings.get())
             linked_shopee = shopee_items(shopee.get())
-            linked_tiktok = tiktok_items(tiktok.get())
             m = number(margin.get(), 'Lucro')
             mode = kind.get()
             payload = {'type': mode, 'profit': float(m)}
@@ -534,8 +532,7 @@ class ERP:
             payload.update(additional_items=additional_items.get().strip(),
                            additional_qty=float(add_qty), additional_cost=float(add_cost))
             payload.update(add_product_cost(quote, add_qty * add_cost, m))
-            payload.update(stock=int(units), ml_items=linked, shopee_items=linked_shopee,
-                           tiktok_items=linked_tiktok)
+            payload.update(stock=int(units), ml_items=linked, shopee_items=linked_shopee)
             self.store.save('products', name.get(), payload, id_=get('id') or None)
         d.save_button(save)
 
