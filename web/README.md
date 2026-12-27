@@ -47,7 +47,7 @@ No app desktop, use **Configurar web** e informe o endereço (`https://erp.senem
 - **Sem internet:** as alterações ficam marcadas e são enviadas na próxima sincronização.
 - O primeiro PC que sincronizar envia todo o banco local, o que substitui a importação manual.
 
-## Vendas (Mercado Livre e Shopee)
+## Vendas (Mercado Livre, Shopee e TikTok Shop)
 
 Página **Vendas** (no celular, botão **Vendas** da barra inferior), com uma aba para cada canal. Endereços antigos `/#mercadolivre` abrem esta página.
 
@@ -82,6 +82,24 @@ Configuração (uma vez, depois que a conta de desenvolvedor for aprovada):
 2. Cloudflare → Worker `erp-senembi` → **Variables and Secrets**: `SHOPEE_PARTNER_ID` (Text, o Live Partner ID) e `SHOPEE_PARTNER_KEY` (Secret, a Live Partner Key). Opcional: `SHOPEE_HOST` (padrão `https://openplatform.shopee.com.br`; para testar no sandbox, `https://openplatform.sandbox.test-stable.shopee.sg` com as chaves de teste).
 3. Console → **Push Mechanism** → callback `https://erp.senembi.com/shopee/notificacoes` → Verify → ligar **Order Status Push**.
 4. No ERP, página Vendas → aba Shopee: **Conectar conta** e autorizar a loja.
+
+### TikTok Shop
+
+Mesmo comportamento da Shopee, pela TikTok Shop Partner API (`src/tiktok.js`). Feita pela documentação e testada só com respostas simuladas: conferir com a primeira venda real.
+
+- **Conta exigida:** loja no TikTok Shop Brasil, que pede **CNPJ** (MEI serve). App do tipo **Custom**, que só acessa a própria loja.
+- **Vínculo:** campo *Anúncios do TikTok Shop* do produto (número do produto, `produto:sku_id` para variação ou link) ou **Seller SKU** igual ao código do produto.
+- **Status:** `ON_HOLD` (pago, dentro da janela de desistência) aparece como "Em espera" e não baixa estoque. Baixa a partir de `AWAITING_SHIPMENT`. `CANCELLED` devolve o estoque.
+- **Valor recebido:** vem do repasse (`/finance/202501/orders/{id}/statement_transactions`), que só fecha dias depois da entrega. Até lá, a lista mostra o total da venda.
+- **Como chega:** webhook em `POST /tiktok/notificacoes`, com assinatura conferida (cabeçalho `Authorization` = HMAC-SHA256 de `app_key + corpo` com o app secret). O cron de 30 min revisa os pedidos atualizados nos últimos 2 dias e renova o token (7 dias).
+- **Tabela:** `tiktok_vendas` (criada pelo Worker; `migrations/0009` é opcional), fora da sincronização.
+
+Configuração (uma vez, depois de abrir a loja):
+
+1. partner.tiktokshop.com → entrar como **desenvolvedor vendedor** (seller in-house) → **App & Service** → criar app **Custom**, mercado **Brasil**, com **Enable API**. *Redirect URL* = `https://erp.senembi.com/tiktok/retorno`; *Webhook URL* = `https://erp.senembi.com/tiktok/notificacoes`.
+2. Em **Manage API**, pedir os escopos de leitura de pedidos (*Order Information*), finanças (*Finance Information*) e lojas autorizadas (*Shop Authorized Information*). Em **Manage Webhook**, ligar **Order status change**.
+3. Cloudflare → Worker `erp-senembi` → **Variables and Secrets**: `TIKTOK_APP_KEY` (Text), `TIKTOK_APP_SECRET` (Secret) e `TIKTOK_SERVICE_ID` (Text, em *Basic Information*).
+4. No ERP, página Vendas → aba TikTok: **Conectar conta** e autorizar a loja.
 
 ## Diferenças em relação ao desktop
 

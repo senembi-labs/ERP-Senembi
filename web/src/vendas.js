@@ -1,5 +1,5 @@
 // Resumo da página Vendas: faturamento por mês (mês atual e os dois anteriores) e itens mais vendidos.
-// Vale para ml_vendas e shopee_vendas (mesmas colunas). Vendas canceladas não contam.
+// Vale para as tabelas *_vendas (mesmas colunas). Vendas canceladas não contam.
 // Os valores são o que o marketplace repassa (venda menos tarifa e frete pago pelo vendedor), sem custo de produção.
 const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 

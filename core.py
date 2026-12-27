@@ -141,6 +141,22 @@ def shopee_items(value):
     return out
 
 
+def tiktok_items(value):
+    """Produtos do TikTok Shop vinculados ao produto: número do produto, 123:456 (variação) ou link."""
+    out = []
+    for part in re.split(r'[\s,;]+', str(value or '')):
+        if not part:
+            continue
+        m = (re.search(r'/(?:product|pdp)/(?:[^/?#]+/)?(\d{8,})', part)
+             or re.fullmatch(r'(\d{8,})(?::(\d+))?', part))
+        if not m:
+            raise ValueError(f'Anúncio do TikTok inválido: {part}. Use o número do produto ou o link.')
+        code = ':'.join(g for g in m.groups() if g)
+        if code not in out:
+            out.append(code)
+    return out
+
+
 def ml_items(value):
     """Anúncios do Mercado Livre vinculados ao produto: aceita MLB123, MLB-123, links e MLB123:456 (variação)."""
     out = []
