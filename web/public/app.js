@@ -692,6 +692,7 @@ function painelFaturamento(st, nota) {
 
 // ---------- Vendas → Site (loja virtual WooCommerce) ----------
 const quando = (ms) => { const m = Math.round((Date.now() - ms) / 60000);
+  if (m < 1) return 'agora mesmo'; // inclui o relógio do PC atrasado em relação ao servidor
   if (m < 60) return `há ${m} min`; if (m < 1440) return `há ${Math.round(m / 60)} h`; return `há ${Math.round(m / 1440)} d`; };
 const MSG_TIPO = { pedido: ['💬', 'Observação no pedido'], whatsapp: ['🟢', 'WhatsApp'], email: ['✉️', 'E-mail'], avaliacao: ['⭐', 'Avaliação'] };
 
