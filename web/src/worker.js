@@ -92,6 +92,28 @@ button{min-height:44px;border:0;border-radius:8px;background:var(--accent);color
   });
 }
 
+// Página pública exigida pelo Google para publicar o app OAuth (AdMob e YouTube).
+function paginaPrivacidade() {
+  return new Response(`<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex"><title>Política de Privacidade | ERP Senembi</title>
+<style>:root{color-scheme:light dark}body{max-width:680px;margin:0 auto;padding:24px 16px;font:16px/1.55 system-ui,sans-serif}h1{font-size:24px}h2{font-size:18px;margin-top:24px}</style>
+</head><body>
+<h1>Política de Privacidade do ERP Senembi</h1>
+<p>O ERP Senembi é um sistema interno da Senembi T-Labs, de uso restrito ao próprio titular. Não há cadastro aberto ao público.</p>
+<h2>Dados do Google</h2>
+<p>Quando o titular conecta a própria conta Google, o ERP lê, somente para consulta:</p>
+<ul>
+<li>do AdMob: identificação da conta, ganhos estimados, impressões, cliques e nomes dos apps;</li>
+<li>do YouTube: nome do canal, número de inscritos, visualizações, tempo assistido, receita estimada e títulos dos vídeos.</li>
+</ul>
+<p>Esses dados servem apenas para mostrar os relatórios ao titular dentro do ERP. Eles não são vendidos, compartilhados com terceiros nem usados para publicidade. O ERP não altera nada nas contas conectadas.</p>
+<h2>Armazenamento e exclusão</h2>
+<p>A autorização e os números ficam no banco de dados do ERP, hospedado na Cloudflare e protegido por login. O botão <strong>Desconectar</strong>, na página Digital Products, apaga esses dados e cancela a autorização. O acesso também pode ser removido em <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</p>
+<p>O uso das informações recebidas das APIs do Google segue a <a href="https://developers.google.com/terms/api-services-user-data-policy">Política de Dados do Usuário dos Serviços de API do Google</a>, incluindo os requisitos de uso limitado.</p>
+</body></html>`, { headers: { 'content-type': 'text/html; charset=utf-8', 'X-Robots-Tag': 'noindex' } });
+}
+
 // ---------- API ----------
 async function corpo(request) {
   try { return await request.json(); } catch { throw new UserError('JSON inválido.'); }
@@ -392,6 +414,7 @@ export default {
         ? new Response(null, { status: 303, headers: { Location: '/' } })
         : paginaLogin();
     }
+    if (url.pathname === '/privacidade') return paginaPrivacidade();
     if (url.pathname === '/api/sync') return sincronizar(request, env);
     if (url.pathname.startsWith('/ml/')) return mercadoLivre(request, env, ctx, url);
     if (url.pathname.startsWith('/google/')) return googleRotas(request, env, ctx, url);
