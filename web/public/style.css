@@ -284,11 +284,12 @@ td.acts-col, th.acts-col { width: 1%; padding-left: 0; padding-right: 6px; }
 .rowmenu-list button:hover { background: var(--field); }
 .quote div small + b + small { display: block; font-size: 12px; margin-top: 2px; }
 
-/* Digital Products (AdMob e YouTube) */
-:root{--dig-admob:#2a78d6;--dig-youtube:#eb6834}
-@media (prefers-color-scheme: dark){:root{--dig-admob:#3987e5;--dig-youtube:#d95926}}
+/* Digital Products (AdMob, YouTube e Workana) */
+:root{--dig-admob:#2a78d6;--dig-youtube:#eb6834;--dig-workana:#1baf7a}
+@media (prefers-color-scheme: dark){:root{--dig-admob:#3987e5;--dig-youtube:#d95926;--dig-workana:#199e70}}
 .dig-admob{background:var(--dig-admob)}
 .dig-youtube{background:var(--dig-youtube)}
+.dig-workana{background:var(--dig-workana)}
 .dig-legenda{display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:13px}
 .dig-legenda i,.dig-dica i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
 .dig-max{margin-left:auto;color:var(--muted);font-size:12px}
@@ -305,6 +306,7 @@ td.acts-col, th.acts-col { width: 1%; padding-left: 0; padding-right: 6px; }
 .dig-col:nth-child(-n+3) .dig-dica{left:0;transform:none}
 .dig-col:nth-child(n+10) .dig-dica{left:auto;right:0;transform:none}
 .dig-tabela summary{cursor:pointer;color:var(--muted);font-size:13px;margin:4px 0 8px}
+.dig-parte{display:block}
 .dig-pe{margin:10px 0 0}
 @media (max-width:600px){ .fat-qtd{overflow-wrap:anywhere} }
 a.item{color:inherit}
