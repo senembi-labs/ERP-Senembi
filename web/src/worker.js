@@ -3,7 +3,7 @@
 // 2) /api/*: cadastros, orçamentos, Kanban, parâmetros, importação e exportação no D1 (binding DB).
 // 3) /ml/* e /shopee/*: login e avisos de venda do Mercado Livre e da Shopee (src/mercadolivre.js, src/shopee.js).
 //    /site/*: pedidos (webhook do WooCommerce) e visitas/carrinhos da loja virtual senembi.com.br (src/site.js).
-//    /google/*: login do Google para os ganhos do AdMob e do YouTube (página Digital Products, src/google.js).
+//    /google/*: login do Google para os ganhos do AdMob, do YouTube e da Workana (página Digital Products, src/google.js).
 // 4) O resto vem da pasta public/ (binding ASSETS).
 import { DEFAULT_RATES, KINDS, Store, UserError } from './core.js';
 import * as ML from './mercadolivre.js';
@@ -92,7 +92,7 @@ button{min-height:44px;border:0;border-radius:8px;background:var(--accent);color
   });
 }
 
-// Página pública exigida pelo Google para publicar o app OAuth (AdMob e YouTube).
+// Página pública exigida pelo Google para publicar o app OAuth (AdMob, YouTube e Gmail).
 function paginaPrivacidade() {
   return new Response(`<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -105,7 +105,8 @@ function paginaPrivacidade() {
 <p>Quando o titular conecta a própria conta Google, o ERP lê, somente para consulta:</p>
 <ul>
 <li>do AdMob: identificação da conta, ganhos estimados, impressões, cliques e nomes dos apps;</li>
-<li>do YouTube: nome do canal, número de inscritos, visualizações, tempo assistido, receita estimada e títulos dos vídeos.</li>
+<li>do YouTube: nome do canal, número de inscritos, visualizações, tempo assistido, receita estimada e títulos dos vídeos;</li>
+<li>do Gmail: os e-mails automáticos enviados pela Workana (workana.com) sobre propostas, garantias, pagamentos e saques, e o endereço da conta. O ERP não abre outros e-mails. Ele guarda só o projeto, o cliente, o valor e a data, nunca o texto da mensagem.</li>
 </ul>
 <p>Esses dados servem apenas para mostrar os relatórios ao titular dentro do ERP. Eles não são vendidos, compartilhados com terceiros nem usados para publicidade. O ERP não altera nada nas contas conectadas.</p>
 <h2>Armazenamento e exclusão</h2>
@@ -226,7 +227,7 @@ async function apiDigital(request, env, path, m) {
   return json({ erro: 'Rota não encontrada.' }, 404);
 }
 
-// Google (AdMob e YouTube): as duas rotas exigem a sessão do ERP. O serviço vai no state assinado.
+// Google (AdMob, YouTube e Gmail da Workana): as duas rotas exigem a sessão do ERP. O serviço vai no state assinado.
 async function googleRotas(request, env, ctx, url) {
   if (!(await sessaoValida(request, env))) return new Response(null, { status: 303, headers: { Location: '/login' } });
   if (!GOOGLE.configurado(env)) return new Response('Crie GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET no Cloudflare antes de conectar.', { status: 503 });

@@ -83,23 +83,24 @@ Configuração (uma vez, depois que a conta de desenvolvedor for aprovada):
 3. Console → **Push Mechanism** → callback `https://erp.senembi.com/shopee/notificacoes` → Verify → ligar **Order Status Push**.
 4. No ERP, página Vendas → aba Shopee: **Conectar conta** e autorizar a loja.
 
-## Digital Products (AdMob e YouTube)
+## Digital Products (AdMob, YouTube e Workana)
 
-Página **Digital Products** (no celular, em **Mais**), só na versão web. Mostra os ganhos do AdMob (por mês e por app, com impressões e eCPM) e do canal do YouTube (receita estimada, visualizações, inscritos e vídeos mais vistos), em reais, com gráfico dos últimos 12 meses. Código em `src/google.js`.
+Página **Digital Products** (no celular, em **Mais**), só na versão web. Mostra os ganhos do AdMob (por mês e por app, com impressões e eCPM) e do canal do YouTube (receita estimada, visualizações, inscritos e vídeos mais vistos), e da Workana (valor liberado, saldo a sacar e projetos), em reais, com gráfico dos últimos 12 meses. Código em `src/google.js` e `src/workana.js`.
 
 - **APIs:** AdMob API v1 (`networkReport:generate`), YouTube Analytics API v2 (`reports`) e YouTube Data API v3 (nome do canal e títulos). Acesso somente leitura.
-- **Duas conexões separadas:** o AdMob e o canal podem estar em contas Google diferentes.
+- **Conexões separadas:** o AdMob, o canal e o Gmail da Workana podem estar em contas Google diferentes.
+- **Workana:** ela não tem API pública. O ERP usa a Gmail API (`gmail.readonly`) para buscar só os e-mails de `workana.com` sobre proposta aceita, garantia, liberação e saque. Grava projeto, cliente, valor e data, nunca o texto. Lê até 20 e-mails por vez e cada um só uma vez. Se a Workana mudar o texto dos e-mails, a página avisa quantos não reconheceu: ajuste `interpretar` e aumente `VERSAO`.
 - **Receita do YouTube:** só vem se o canal estiver no Programa de Parcerias. Sem isso, a página mostra visualizações e inscritos e avisa que não há receita.
 - **Atualização:** o cron consulta no máximo a cada 3 h, e há o botão **Atualizar**. Os valores são estimativas do Google, com o dia fechado no horário do Pacífico.
-- **Dados:** tokens (`google_admob`, `google_youtube`) e números (`digital_admob`, `digital_youtube`) ficam em `integracoes`, fora da sincronização com o desktop.
+- **Dados:** tokens (`google_admob`, `google_youtube`, `google_workana`) e números (`digital_admob`, `digital_youtube`, `digital_workana`) ficam em `integracoes`, fora da sincronização com o desktop.
 
 Configuração (uma vez):
 
-1. console.cloud.google.com → criar um projeto → **APIs e serviços → Biblioteca** → ativar **AdMob API**, **YouTube Analytics API** e **YouTube Data API v3**.
+1. console.cloud.google.com → criar um projeto → **APIs e serviços → Biblioteca** → ativar **AdMob API**, **YouTube Analytics API**, **YouTube Data API v3** e **Gmail API**.
 2. **Tela de permissão OAuth**: tipo *Externo*. Em *Branding*, página inicial `https://erp.senembi.com`, política de privacidade `https://erp.senembi.com/privacidade` (pública, exigida para publicar) e domínio autorizado `senembi.com`. Depois, em *Público-alvo*, **Publicar app** (status *Em produção*). Em *Teste*, o Google derruba a autorização a cada 7 dias. Como o app é só para uso próprio e não foi verificado, o Google mostra um aviso ao conectar: **Avançado → Acessar**.
 3. **Credenciais → Criar ID do cliente OAuth → Aplicativo da Web**, com o URI de redirecionamento `https://erp.senembi.com/google/retorno`.
 4. Cloudflare → Worker `erp-senembi` → **Variables and Secrets**: `GOOGLE_CLIENT_ID` (Text) e `GOOGLE_CLIENT_SECRET` (Secret).
-5. No ERP, página Digital Products: **Conectar AdMob** e **Conectar YouTube**, marcando todas as permissões.
+5. No ERP, página Digital Products: **Conectar AdMob**, **Conectar YouTube** e **Conectar Workana**, marcando todas as permissões.
 
 ## Diferenças em relação ao desktop
 

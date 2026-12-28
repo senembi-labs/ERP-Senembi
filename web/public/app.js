@@ -773,10 +773,11 @@ async function sitePage(body, gear) {
   body.replaceChildren(passos, vendas, carrinhos, mensagens, visitas, resumo);
 }
 
-// ---------- Digital Products (AdMob e YouTube) ----------
+// ---------- Digital Products (AdMob, YouTube e Workana) ----------
 const DIGITAL = {
   admob: { nome: 'AdMob', entrar: 'Entre com a conta Google que você usa no AdMob.' },
   youtube: { nome: 'YouTube', entrar: 'Entre com a conta Google do canal. Se ela tiver mais de um canal, o Google pergunta qual.' },
+  workana: { nome: 'Workana', entrar: 'Entre com a conta Google que recebe os e-mails da Workana. O Google chama a permissão de "ver suas mensagens de e-mail", mas o ERP só busca as da Workana e não guarda o texto.' },
 };
 const num = (n) => Number(n || 0).toLocaleString('pt-BR');
 const bloco = (rotulo, valor, detalhe, atual) => h('div', { class: 'fat-mes' + (atual ? ' atual' : '') },
@@ -821,34 +822,37 @@ async function digitalPage(main) {
 }
 
 function digitalTotal(st) {
-  const { admob, youtube } = st.servicos;
-  const soma = (k) => admob[k].valor + youtube[k].valor;
-  const parte = (k) => `AdMob ${fmtBRL(admob[k].valor)} · YouTube ${fmtBRL(youtube[k].valor)}`;
+  const servicos = Object.keys(DIGITAL);
+  const somar = (valor) => servicos.reduce((t, s) => t + valor(s), 0);
+  const listar = (m) => servicos.map((s) => `${DIGITAL[s].nome} ${fmtBRL(m[s])}`).join(', ');
+  const soma = (k) => somar((s) => st.servicos[s][k].valor);
+  const parte = (k) => servicos.map((s) => h('span', { class: 'dig-parte' }, `${DIGITAL[s].nome} ${fmtBRL(st.servicos[s][k].valor)}`));
+  const totalMes = (m) => somar((s) => m[s]);
   const atual = st.meses[11], anterior = st.meses[10];
-  const max = Math.max(0.01, ...st.meses.map((m) => m.admob + m.youtube));
+  const max = Math.max(0.01, ...st.meses.map(totalMes));
   const barra = (s, v) => (v > 0 ? h('span', { class: `dig-seg dig-${s}`, style: `flex-grow:${v}` }) : null);
-  const colunas = st.meses.map((m) => { const total = m.admob + m.youtube;
-    const texto = `${m.nome} de ${m.chave.slice(0, 4)}: ${fmtBRL(total)} (AdMob ${fmtBRL(m.admob)}, YouTube ${fmtBRL(m.youtube)})`;
+  const colunas = st.meses.map((m) => { const total = totalMes(m);
+    const texto = `${m.nome} de ${m.chave.slice(0, 4)}: ${fmtBRL(total)} (${listar(m)})`;
     return h('div', { class: 'dig-col', tabindex: '0', 'aria-label': texto },
-      h('div', { class: 'dig-area' }, h('div', { class: 'dig-pilha', style: `height:${(total / max) * 100}%` }, barra('youtube', m.youtube), barra('admob', m.admob))),
+      h('div', { class: 'dig-area' }, h('div', { class: 'dig-pilha', style: `height:${(total / max) * 100}%` }, [...servicos].reverse().map((s) => barra(s, m[s])))),
       h('small', {}, m.nome.slice(0, 3)),
       h('div', { class: 'dig-dica', 'aria-hidden': 'true' }, h('b', {}, `${m.nome} ${m.chave.slice(0, 4)}`),
-        h('span', {}, h('i', { class: 'dig-youtube' }), `YouTube ${fmtBRL(m.youtube)}`), h('span', {}, h('i', { class: 'dig-admob' }), `AdMob ${fmtBRL(m.admob)}`),
+        [...servicos].reverse().map((s) => h('span', {}, h('i', { class: `dig-${s}` }), `${DIGITAL[s].nome} ${fmtBRL(m[s])}`)),
         h('span', {}, `Total ${fmtBRL(total)}`)));
   });
   return h('div', { class: 'panel vendas-panel' }, h('h2', {}, 'Ganhos'),
-    h('p', { class: 'fat-nota' }, 'Valores estimados pelo Google, em reais. O pagamento final pode mudar com ajustes, impostos e câmbio.'),
+    h('p', { class: 'fat-nota' }, 'Em reais. AdMob e YouTube são estimativas do Google, que podem mudar com ajustes, impostos e câmbio. Workana é o valor já liberado, sem a comissão dela.'),
     h('div', { class: 'fat-meses' },
       bloco(`${atual.nome} (até agora)`, fmtBRL(soma('mes')), parte('mes'), true),
       bloco(anterior.nome, fmtBRL(soma('anterior')), parte('anterior')),
       bloco('Últimos 12 meses', fmtBRL(soma('doze')), parte('doze'))),
     h('h3', { class: 'fat-sub' }, 'Por mês'),
-    h('div', { class: 'dig-legenda' }, h('span', {}, h('i', { class: 'dig-admob' }), 'AdMob'), h('span', {}, h('i', { class: 'dig-youtube' }), 'YouTube'),
+    h('div', { class: 'dig-legenda' }, servicos.map((s) => h('span', {}, h('i', { class: `dig-${s}` }), DIGITAL[s].nome)),
       h('span', { class: 'dig-max' }, `Maior mês: ${fmtBRL(max > 0.01 ? max : 0)}`)),
-    h('div', { class: 'dig-graf', role: 'group', 'aria-label': 'Ganhos por mês, AdMob e YouTube' }, colunas),
+    h('div', { class: 'dig-graf', role: 'group', 'aria-label': 'Ganhos por mês, AdMob, YouTube e Workana' }, colunas),
     h('details', { class: 'dig-tabela' }, h('summary', {}, 'Ver em tabela'), h('div', { class: 'vendas-tab' }, table([
-      ['Mês', (m) => `${m.nome} ${m.chave.slice(0, 4)}`], ['AdMob', (m) => fmtBRL(m.admob), 'num'], ['YouTube', (m) => fmtBRL(m.youtube), 'num'],
-      ['Total', (m) => fmtBRL(m.admob + m.youtube), 'num']], [...st.meses].reverse()))));
+      ['Mês', (m) => `${m.nome} ${m.chave.slice(0, 4)}`], ...servicos.map((s) => [DIGITAL[s].nome, (m) => fmtBRL(m[s]), 'num']),
+      ['Total', (m) => fmtBRL(totalMes(m)), 'num']], [...st.meses].reverse()))));
 }
 
 function digitalServico(s, d) {
@@ -869,6 +873,7 @@ function digitalServico(s, d) {
         ['App', (a) => h('span', { class: 'item', title: a.nome }, a.nome), 'col-item'], ['Impressões', (a) => num(a.impressoes), 'num'],
         ['eCPM', (a) => fmtBRL(a.ecpm), 'num'], ['No mês', (a) => fmtBRL(a.mes), 'num'], ['12 meses', (a) => fmtBRL(a.doze), 'num']], d.apps)));
   }
+  if (s === 'workana') return digitalWorkana(d, cabeca, nota, erro);
   const m = d.dias28;
   return h('div', { class: 'panel vendas-panel' }, cabeca, nota, erro,
     d.monetizado ? null : h('p', { class: 'note' }, 'O YouTube não liberou a receita deste canal. Isso é o normal quando o canal ainda não está no Programa de Parcerias. As visualizações e os inscritos aparecem mesmo assim.'),
@@ -882,6 +887,27 @@ function digitalServico(s, d) {
       ['Views', (v) => num(v.views), 'num'], ['Horas', (v) => (v.minutos / 60).toLocaleString('pt-BR', { maximumFractionDigits: 1 }), 'num'],
       ...(d.monetizado ? [['Receita', (v) => fmtBRL(v.valor), 'num']] : [])], d.videos)),
     h('p', { class: 'fat-nota dig-pe' }, 'O YouTube leva cerca de 2 a 3 dias para fechar os números, então os últimos dias ainda sobem.'));
+}
+
+const SITUACAO = { aguardando: 'Aguardando garantia', andamento: 'Em andamento', concluido: 'Concluído' };
+function digitalWorkana(d, cabeca, nota, erro) {
+  const abertos = d.projetos.filter((p) => p.situacao === 'andamento');
+  const u = d.ultimoSaque;
+  const avisos = [
+    d.pendentes ? `Ainda faltam ${num(d.pendentes)} e-mails para ler. O ERP continua sozinho a cada 30 minutos, ou toque em Atualizar.` : null,
+    d.outraMoeda ? `${num(d.outraMoeda)} aviso(s) em outra moeda ficaram fora da soma em reais.` : null,
+    d.naoLidos ? `${num(d.naoLidos)} e-mail(s) da Workana vieram em um formato que o ERP não reconhece e ficaram fora da conta.` : null,
+  ].filter(Boolean);
+  return h('div', { class: 'panel vendas-panel' }, cabeca, nota, erro, avisos.map((a) => h('p', { class: 'note' }, a)),
+    h('div', { class: 'fat-meses' },
+      bloco('Liberado no mês', fmtBRL(d.mes.valor), `mês anterior ${fmtBRL(d.anterior.valor)}`, true),
+      bloco('Saldo a sacar', d.saldo == null ? '—' : fmtBRL(d.saldo), u ? `último saque ${showDate(u.dia)}` : 'nenhum saque ainda'),
+      bloco('Em andamento', num(abertos.length), `${fmtBRL(abertos.reduce((t, p) => t + p.garantido, 0))} em garantia`)),
+    h('h3', { class: 'fat-sub' }, 'Projetos'),
+    h('div', { class: 'vendas-tab' }, table([
+      ['Projeto', (p) => [h('span', { class: 'item', title: p.nome }, p.nome), p.cliente ? h('small', { class: 'muted' }, p.cliente) : null], 'col-item'], ['Situação', (p) => SITUACAO[p.situacao]],
+      ['Contratado', (p) => (p.garantido || p.proposta ? fmtBRL(p.garantido || p.proposta) : '—'), 'num'], ['Recebido', (p) => fmtBRL(p.recebido), 'num']], d.projetos)),
+    h('p', { class: 'fat-nota dig-pe' }, 'Números tirados dos e-mails da Workana. Contratado é o valor cheio da proposta, e Recebido já vem sem a comissão.'));
 }
 
 // Valor recebido da venda (sem custo de produção): calculado no servidor; enquanto não vem, venda − tarifa.

@@ -1,12 +1,13 @@
-// Página Digital Products: ganhos do AdMob e do canal do YouTube (os números do YT Studio).
+// Página Digital Products: ganhos do AdMob, do canal do YouTube (os números do YT Studio) e da Workana (e-mails, src/workana.js).
 //
 // Variáveis no Cloudflare: GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET (um "ID do cliente OAuth" do tipo Aplicativo da Web).
-// São duas conexões separadas (google_admob e google_youtube), porque o AdMob e o canal podem estar em contas Google
-// diferentes, e no YouTube o Google pede para escolher o canal. O acesso é somente leitura.
+// São conexões separadas (google_admob, google_youtube e google_workana), porque cada serviço pode estar em uma conta Google
+// diferente, e no YouTube o Google pede para escolher o canal. O acesso é somente leitura.
 // Tokens e números ficam na tabela `integracoes` do D1, fora da sincronização com o app desktop.
 // Os relatórios são consultados no máximo a cada 3 h (cron) ou pelo botão Atualizar; a página lê a cópia gravada.
 import { UserError } from './core.js';
 import { mesesRecentes } from './vendas.js';
+import * as WORKANA from './workana.js';
 
 const AUTH = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN = 'https://oauth2.googleapis.com/token';
@@ -20,6 +21,7 @@ const INTERVALO = 3 * 3600000;
 const SERVICOS = {
   admob: { nome: 'AdMob', escopos: ['admob.readonly'], buscar: buscarAdmob },
   youtube: { nome: 'YouTube', escopos: ['youtube.readonly', 'yt-analytics.readonly', 'yt-analytics-monetary.readonly'], buscar: buscarYoutube },
+  workana: { nome: 'Workana', escopos: ['gmail.readonly'], buscar: (token, p, antes) => WORKANA.buscar((url) => google(token, url), antes) },
 };
 export const servicoValido = (s) => Object.hasOwn(SERVICOS, s);
 export const configurado = (env) => Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
@@ -191,7 +193,7 @@ export async function atualizar(env, db, servico, agora = new Date()) {
   try {
     const token = await tokenValido(env, db, servico);
     const p = periodo(agora);
-    const dados = await SERVICOS[servico].buscar(token, p);
+    const dados = await SERVICOS[servico].buscar(token, p, await ler(db, chave));
     await gravar(db, chave, { ...dados, em: agora.getTime(), tentativa: agora.getTime(), erro: null });
   } catch (e) {
     // Mantém os últimos números bons e mostra o motivo na página.
@@ -208,7 +210,8 @@ export async function atualizarVencidos(env, db, agora = new Date()) {
     const auth = await ler(db, `google_${s}`);
     if (!auth || auth.revogada) continue;
     const d = await ler(db, `digital_${s}`);
-    if (d && agora.getTime() - d.tentativa < INTERVALO) continue;
+    // Workana: na primeira leitura pode sobrar e-mail para as próximas execuções, sem esperar as 3 h.
+    if (d && !(d.pendentes && !d.erro) && agora.getTime() - d.tentativa < INTERVALO) continue;
     try { await atualizar(env, db, s, agora); } catch (e) { console.error('Google', s, e); }
   }
 }
@@ -221,6 +224,8 @@ function somar(linhas, campos) {
   return t;
 }
 
+const CAMPOS = { admob: ['valor', 'impressoes', 'cliques'], youtube: ['valor', 'views', 'minutos', 'inscritos'], workana: ['valor'] };
+
 export async function estado(env, db, origem, agora = new Date()) {
   await garantirTabelas(db);
   const p = periodo(agora);
@@ -231,8 +236,9 @@ export async function estado(env, db, origem, agora = new Date()) {
   for (const s of Object.keys(SERVICOS)) {
     const auth = await ler(db, `google_${s}`);
     const d = (auth && await ler(db, `digital_${s}`)) || {};
-    const dias = d.dias || [];
-    const campos = s === 'admob' ? ['valor', 'impressoes', 'cliques'] : ['valor', 'views', 'minutos', 'inscritos'];
+    const workana = s === 'workana' ? WORKANA.resumo(d) : null;
+    const dias = workana?.dias || d.dias || [];
+    const campos = CAMPOS[s];
     const do_ = (chave) => somar(dias.filter((x) => x.dia.startsWith(chave)), campos);
     porMes[s] = Object.fromEntries(p.meses.map((m) => [m.chave, do_(m.chave).valor]));
     const desde28 = menosDias(p.fim, 27);
@@ -240,10 +246,12 @@ export async function estado(env, db, origem, agora = new Date()) {
       conectado: Boolean(auth), revogada: Boolean(auth?.revogada), conta: d.conta || null, em: d.em || null, erro: d.erro || null,
       mes: do_(mes), anterior: do_(anterior), dias28: somar(dias.filter((x) => x.dia >= desde28), campos),
       doze: somar(dias.filter((x) => x.dia >= p.inicio), campos),
-      ...(s === 'youtube' ? { monetizado: d.monetizado ?? null, videos: d.videos || [] } : { apps: resumoApps(d.apps || [], mes, p.meses) }),
+      ...(s === 'youtube' ? { monetizado: d.monetizado ?? null, videos: d.videos || [] } : {}),
+      ...(s === 'admob' ? { apps: resumoApps(d.apps || [], mes, p.meses) } : {}),
+      ...(workana ? { ...workana, dias: undefined } : {}),
     };
   }
-  out.meses = p.meses.map((m) => ({ chave: m.chave, nome: m.nome, admob: porMes.admob[m.chave], youtube: porMes.youtube[m.chave] }));
+  out.meses = p.meses.map((m) => ({ chave: m.chave, nome: m.nome, ...Object.fromEntries(Object.keys(SERVICOS).map((s) => [s, porMes[s][m.chave]])) }));
   return out;
 }
 
