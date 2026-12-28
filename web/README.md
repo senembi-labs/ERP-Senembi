@@ -83,6 +83,24 @@ Configuração (uma vez, depois que a conta de desenvolvedor for aprovada):
 3. Console → **Push Mechanism** → callback `https://erp.senembi.com/shopee/notificacoes` → Verify → ligar **Order Status Push**.
 4. No ERP, página Vendas → aba Shopee: **Conectar conta** e autorizar a loja.
 
+## Digital Products (AdMob e YouTube)
+
+Página **Digital Products** (no celular, em **Mais**), só na versão web. Mostra os ganhos do AdMob (por mês e por app, com impressões e eCPM) e do canal do YouTube (receita estimada, visualizações, inscritos e vídeos mais vistos), em reais, com gráfico dos últimos 12 meses. Código em `src/google.js`.
+
+- **APIs:** AdMob API v1 (`networkReport:generate`), YouTube Analytics API v2 (`reports`) e YouTube Data API v3 (nome do canal e títulos). Acesso somente leitura.
+- **Duas conexões separadas:** o AdMob e o canal podem estar em contas Google diferentes.
+- **Receita do YouTube:** só vem se o canal estiver no Programa de Parcerias. Sem isso, a página mostra visualizações e inscritos e avisa que não há receita.
+- **Atualização:** o cron consulta no máximo a cada 3 h, e há o botão **Atualizar**. Os valores são estimativas do Google, com o dia fechado no horário do Pacífico.
+- **Dados:** tokens (`google_admob`, `google_youtube`) e números (`digital_admob`, `digital_youtube`) ficam em `integracoes`, fora da sincronização com o desktop.
+
+Configuração (uma vez):
+
+1. console.cloud.google.com → criar um projeto → **APIs e serviços → Biblioteca** → ativar **AdMob API**, **YouTube Analytics API** e **YouTube Data API v3**.
+2. **Tela de permissão OAuth**: tipo *Externo*. Depois, em *Público-alvo*, **Publicar app** (status *Em produção*). Em *Teste*, o Google derruba a autorização a cada 7 dias. Como o app é só para uso próprio e não foi verificado, o Google mostra um aviso ao conectar: **Avançado → Acessar**.
+3. **Credenciais → Criar ID do cliente OAuth → Aplicativo da Web**, com o URI de redirecionamento `https://erp.senembi.com/google/retorno`.
+4. Cloudflare → Worker `erp-senembi` → **Variables and Secrets**: `GOOGLE_CLIENT_ID` (Text) e `GOOGLE_CLIENT_SECRET` (Secret).
+5. No ERP, página Digital Products: **Conectar AdMob** e **Conectar YouTube**, marcando todas as permissões.
+
 ## Diferenças em relação ao desktop
 
 - Produto eletrônico e pedido: a quantidade é digitada ao lado de cada item marcado, e não mais numa lista "2,1,4".

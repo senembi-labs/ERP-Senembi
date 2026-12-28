@@ -3,11 +3,13 @@
 // 2) /api/*: cadastros, orçamentos, Kanban, parâmetros, importação e exportação no D1 (binding DB).
 // 3) /ml/* e /shopee/*: login e avisos de venda do Mercado Livre e da Shopee (src/mercadolivre.js, src/shopee.js).
 //    /site/*: pedidos (webhook do WooCommerce) e visitas/carrinhos da loja virtual senembi.com.br (src/site.js).
+//    /google/*: login do Google para os ganhos do AdMob e do YouTube (página Digital Products, src/google.js).
 // 4) O resto vem da pasta public/ (binding ASSETS).
 import { DEFAULT_RATES, KINDS, Store, UserError } from './core.js';
 import * as ML from './mercadolivre.js';
 import * as SP from './shopee.js';
 import * as SITE from './site.js';
+import * as GOOGLE from './google.js';
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
@@ -146,6 +148,7 @@ async function api(request, env, path, ctx) {
   }
   if (path.startsWith('/api/ml/')) return apiMercadoLivre(request, env, path, m);
   if (path.startsWith('/api/shopee/')) return apiShopee(request, env, path, m);
+  if (path.startsWith('/api/digital/')) return apiDigital(request, env, path, m);
   if (path === '/api/site/estado' && m === 'GET') return json(await SITE.estado(env, env.DB, new URL(request.url).origin));
   if (path === '/api/site/buscar' && m === 'POST') return json(await SITE.atualizar(env, env.DB));
   if (path === '/api/site/lidas' && m === 'POST') { await SITE.marcarLidas(env.DB); return json({ ok: true }); }
@@ -187,6 +190,48 @@ async function apiShopee(request, env, path, m) {
     return json({ ok: true });
   }
   return json({ erro: 'Rota não encontrada.' }, 404);
+}
+
+async function apiDigital(request, env, path, m) {
+  const db = env.DB;
+  if (path === '/api/digital/estado' && m === 'GET') return json(await GOOGLE.estado(env, db, new URL(request.url).origin));
+  const r = path.match(/^\/api\/digital\/(\w+)\/(atualizar|desconectar)$/);
+  if (r && m === 'POST' && GOOGLE.servicoValido(r[1])) {
+    if (r[2] === 'atualizar') await GOOGLE.atualizar(env, db, r[1]);
+    else await GOOGLE.desconectar(db, r[1]);
+    return json({ ok: true });
+  }
+  return json({ erro: 'Rota não encontrada.' }, 404);
+}
+
+// Google (AdMob e YouTube): as duas rotas exigem a sessão do ERP. O serviço vai no state assinado.
+async function googleRotas(request, env, ctx, url) {
+  if (!(await sessaoValida(request, env))) return new Response(null, { status: 303, headers: { Location: '/login' } });
+  if (!GOOGLE.configurado(env)) return new Response('Crie GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET no Cloudflare antes de conectar.', { status: 503 });
+  const conectar = url.pathname.match(/^\/google\/conectar\/(\w+)$/);
+  if (conectar && GOOGLE.servicoValido(conectar[1])) {
+    const base = `${conectar[1]}.${Date.now() + 15 * 60000}`;
+    const state = `${base}.${await hmac(env, 'google:' + base)}`;
+    return new Response(null, { status: 303, headers: { Location: GOOGLE.urlAutorizacao(env, url.origin, conectar[1], state), 'Cache-Control': 'no-store' } });
+  }
+  if (url.pathname === '/google/retorno') {
+    const [servico, exp, sig] = String(url.searchParams.get('state') || '').split('.');
+    if (!sig || !(Number(exp) > Date.now()) || !GOOGLE.servicoValido(servico) || !(await iguais(sig, await hmac(env, `google:${servico}.${exp}`)))) {
+      return new Response('Pedido de conexão expirado ou inválido. Volte ao ERP e clique em Conectar de novo.', { status: 400 });
+    }
+    const code = url.searchParams.get('code');
+    if (!code) return new Response(`O Google não autorizou: ${url.searchParams.get('error') || 'sem código'}`, { status: 400 });
+    try {
+      await GOOGLE.concluirLogin(env, env.DB, servico, code, url.origin);
+    } catch (e) {
+      console.error(e);
+      return new Response(`Não foi possível conectar: ${e.message}`, { status: 502 });
+    }
+    // Se a primeira busca falhar, a conta fica conectada e a página mostra o motivo.
+    try { await GOOGLE.atualizar(env, env.DB, servico); } catch (e) { console.error('Google', servico, e); }
+    return new Response(null, { status: 303, headers: { Location: '/#digital', 'Cache-Control': 'no-store' } });
+  }
+  return new Response('Não encontrado.', { status: 404 });
 }
 
 // Shopee: /shopee/notificacoes é pública (a Shopee chama sem login) e confere a assinatura do push
@@ -349,6 +394,7 @@ export default {
     }
     if (url.pathname === '/api/sync') return sincronizar(request, env);
     if (url.pathname.startsWith('/ml/')) return mercadoLivre(request, env, ctx, url);
+    if (url.pathname.startsWith('/google/')) return googleRotas(request, env, ctx, url);
     if (url.pathname.startsWith('/shopee/')) return shopeeRotas(request, env, ctx, url);
     if (url.pathname.startsWith('/site/')) return siteRotas(request, env, ctx, url);
     // Ícones e manifest ficam sem login: o iOS busca o apple-touch-icon sem cookie.
@@ -386,6 +432,7 @@ export default {
     if (!env.DB) return;
     if (ML.configurado(env)) ctx.waitUntil(ML.buscarVendasRecentes(env, env.DB, 2).catch((e) => console.error('ML cron', e)));
     if (SP.configurado(env)) ctx.waitUntil(SP.buscarVendasRecentes(env, env.DB, 2).catch((e) => console.error('Shopee cron', e)));
+    if (GOOGLE.configurado(env)) ctx.waitUntil(GOOGLE.atualizarVencidos(env, env.DB).catch((e) => console.error('Google cron', e)));
     ctx.waitUntil(SITE.atualizar(env, env.DB).catch((e) => console.error('Site cron', e)));
   },
 };

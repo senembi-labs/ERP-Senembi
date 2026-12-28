@@ -2,7 +2,7 @@
 
 const PAGES = [
   ['filaments', 'Filamentos'], ['components', 'Materiais Eletrônicos'], ['products', 'Produtos'],
-  ['orders', 'Pedidos'], ['projects', 'Projetos'], ['vendas', 'Vendas'], ['settings', 'Informações adicionais'],
+  ['orders', 'Pedidos'], ['projects', 'Projetos'], ['vendas', 'Vendas'], ['digital', 'Digital Products'], ['settings', 'Informações adicionais'],
   ['calendar', 'Calendário'], ['pending', 'Tarefas Pendentes'], ['processo', 'Processo de Produtos'],
 ];
 const MATERIALS = ['PLA', 'PETG', 'ABS', 'ASA', 'TPU', 'PA', 'PA-CF', 'Outro'];
@@ -772,6 +772,117 @@ async function sitePage(body, gear) {
   body.replaceChildren(passos, vendas, carrinhos, mensagens, visitas, resumo);
 }
 
+// ---------- Digital Products (AdMob e YouTube) ----------
+const DIGITAL = {
+  admob: { nome: 'AdMob', entrar: 'Entre com a conta Google que você usa no AdMob.' },
+  youtube: { nome: 'YouTube', entrar: 'Entre com a conta Google do canal. Se ela tiver mais de um canal, o Google pergunta qual.' },
+};
+const num = (n) => Number(n || 0).toLocaleString('pt-BR');
+const bloco = (rotulo, valor, detalhe, atual) => h('div', { class: 'fat-mes' + (atual ? ' atual' : '') },
+  h('span', { class: 'fat-nome' }, rotulo), h('strong', { title: valor }, valor), h('span', { class: 'fat-qtd' }, detalhe));
+let digitalAberta = null; // null = automático (abre só se faltar algo na ligação)
+
+async function digitalPage(main) {
+  const gear = h('button', { class: 'gear', type: 'button', title: 'Ligação', 'aria-label': 'Ligação (configuração)', 'aria-expanded': 'false',
+    onclick: () => { digitalAberta = gear.getAttribute('aria-expanded') !== 'true'; render(); } });
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); svg.innerHTML = GEAR;
+  gear.append(svg);
+  const body = h('div', {}, h('p', { class: 'muted' }, 'Carregando…'));
+  main.append(h('div', { class: 'bar vendas-topo' }, h('h1', {}, 'Digital Products'), gear), body);
+  let st;
+  try { st = await api('/api/digital/estado'); } catch (e) { body.replaceChildren(h('p', { class: 'err' }, e.message)); return; }
+  if (!body.isConnected) return;
+
+  const servicos = Object.keys(DIGITAL);
+  const ligado = (s) => st.servicos[s].conectado && !st.servicos[s].revogada;
+  const completo = st.configurado && servicos.every(ligado);
+  const algum = servicos.some((s) => st.servicos[s].conectado);
+  const aberta = digitalAberta ?? !(st.configurado && servicos.some(ligado));
+  gear.setAttribute('aria-expanded', String(aberta));
+  gear.classList.toggle('alerta', !completo);
+
+  const ok = (cond) => h('span', { class: 'ml-ok' + (cond ? ' sim' : '') }, cond ? '✓' : '○');
+  const passos = h('div', { class: 'panel', hidden: !aberta }, h('h2', {}, 'Ligação'),
+    h('div', { class: 'ml-step' }, ok(st.configurado), h('div', {}, h('strong', {}, 'App no Google Cloud'),
+      h('p', { class: 'muted' }, st.configurado ? 'Chaves gravadas no Cloudflare.'
+        : 'Crie um ID do cliente OAuth (Aplicativo da Web) em console.cloud.google.com e grave GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET no Cloudflare.'),
+      h('p', { class: 'muted' }, 'URI de redirecionamento autorizado:'), copiar(st.retorno))),
+    servicos.map((s) => { const d = DIGITAL[s], c = st.servicos[s];
+      return h('div', { class: 'ml-step' }, ok(ligado(s)), h('div', {}, h('strong', {}, d.nome),
+        h('p', { class: 'muted' }, c.revogada ? 'O Google cancelou a autorização: conecte de novo.' : c.conectado ? `Conectado${c.conta ? `: ${c.conta.nome}` : ''}. Acesso somente leitura.` : d.entrar),
+        h('div', { class: 'bar' },
+          st.configurado ? h('a', { class: 'btn' + (ligado(s) ? '' : ' primary'), href: `/google/conectar/${s}` }, c.conectado ? 'Conectar de novo' : `Conectar ${d.nome}`) : null,
+          c.conectado ? botaoAcao('Desconectar', async () => { if (!confirm(`Desconectar o ${d.nome}?`)) return; await api(`/api/digital/${s}/desconectar`, 'POST'); render(); return 'Conta desconectada.'; }, 'btn danger') : null)));
+    }));
+
+  body.replaceChildren(...[passos, algum ? digitalTotal(st) : null, ...servicos.filter((s) => st.servicos[s].conectado).map((s) => digitalServico(s, st.servicos[s]))].filter(Boolean));
+}
+
+function digitalTotal(st) {
+  const { admob, youtube } = st.servicos;
+  const soma = (k) => admob[k].valor + youtube[k].valor;
+  const parte = (k) => `AdMob ${fmtBRL(admob[k].valor)} · YouTube ${fmtBRL(youtube[k].valor)}`;
+  const atual = st.meses[11], anterior = st.meses[10];
+  const max = Math.max(0.01, ...st.meses.map((m) => m.admob + m.youtube));
+  const barra = (s, v) => (v > 0 ? h('span', { class: `dig-seg dig-${s}`, style: `flex-grow:${v}` }) : null);
+  const colunas = st.meses.map((m) => { const total = m.admob + m.youtube;
+    const texto = `${m.nome} de ${m.chave.slice(0, 4)}: ${fmtBRL(total)} (AdMob ${fmtBRL(m.admob)}, YouTube ${fmtBRL(m.youtube)})`;
+    return h('div', { class: 'dig-col', tabindex: '0', 'aria-label': texto },
+      h('div', { class: 'dig-area' }, h('div', { class: 'dig-pilha', style: `height:${(total / max) * 100}%` }, barra('youtube', m.youtube), barra('admob', m.admob))),
+      h('small', {}, m.nome.slice(0, 3)),
+      h('div', { class: 'dig-dica', 'aria-hidden': 'true' }, h('b', {}, `${m.nome} ${m.chave.slice(0, 4)}`),
+        h('span', {}, h('i', { class: 'dig-youtube' }), `YouTube ${fmtBRL(m.youtube)}`), h('span', {}, h('i', { class: 'dig-admob' }), `AdMob ${fmtBRL(m.admob)}`),
+        h('span', {}, `Total ${fmtBRL(total)}`)));
+  });
+  return h('div', { class: 'panel vendas-panel' }, h('h2', {}, 'Ganhos'),
+    h('p', { class: 'fat-nota' }, 'Valores estimados pelo Google, em reais. O pagamento final pode mudar com ajustes, impostos e câmbio.'),
+    h('div', { class: 'fat-meses' },
+      bloco(`${atual.nome} (até agora)`, fmtBRL(soma('mes')), parte('mes'), true),
+      bloco(anterior.nome, fmtBRL(soma('anterior')), parte('anterior')),
+      bloco('Últimos 12 meses', fmtBRL(soma('doze')), parte('doze'))),
+    h('h3', { class: 'fat-sub' }, 'Por mês'),
+    h('div', { class: 'dig-legenda' }, h('span', {}, h('i', { class: 'dig-admob' }), 'AdMob'), h('span', {}, h('i', { class: 'dig-youtube' }), 'YouTube'),
+      h('span', { class: 'dig-max' }, `Maior mês: ${fmtBRL(max > 0.01 ? max : 0)}`)),
+    h('div', { class: 'dig-graf', role: 'group', 'aria-label': 'Ganhos por mês, AdMob e YouTube' }, colunas),
+    h('details', { class: 'dig-tabela' }, h('summary', {}, 'Ver em tabela'), h('div', { class: 'vendas-tab' }, table([
+      ['Mês', (m) => `${m.nome} ${m.chave.slice(0, 4)}`], ['AdMob', (m) => fmtBRL(m.admob), 'num'], ['YouTube', (m) => fmtBRL(m.youtube), 'num'],
+      ['Total', (m) => fmtBRL(m.admob + m.youtube), 'num']], [...st.meses].reverse()))));
+}
+
+function digitalServico(s, d) {
+  const cabeca = h('div', { class: 'bar' }, h('h2', {}, DIGITAL[s].nome),
+    botaoAcao('Atualizar', async () => { try { await api(`/api/digital/${s}/atualizar`, 'POST'); } finally { render(); } return 'Números atualizados.'; }));
+  const nota = h('p', { class: 'fat-nota' }, [d.conta?.nome, d.em ? `atualizado ${quando(d.em)}` : 'ainda sem números'].filter(Boolean).join(' · '));
+  const erro = d.erro ? h('p', { class: 'err' }, d.erro) : null;
+  if (!d.em) return h('div', { class: 'panel vendas-panel' }, cabeca, nota, erro);
+  if (s === 'admob') {
+    const ecpm = (x) => (x.impressoes ? (x.valor / x.impressoes) * 1000 : 0);
+    return h('div', { class: 'panel vendas-panel' }, cabeca, nota, erro,
+      h('div', { class: 'fat-meses' },
+        bloco('Ganhos no mês', fmtBRL(d.mes.valor), `mês anterior ${fmtBRL(d.anterior.valor)}`, true),
+        bloco('Impressões no mês', num(d.mes.impressoes), `${num(d.mes.cliques)} cliques`),
+        bloco('eCPM no mês', fmtBRL(ecpm(d.mes)), `mês anterior ${fmtBRL(ecpm(d.anterior))}`)),
+      h('h3', { class: 'fat-sub' }, 'Por app'),
+      h('div', { class: 'vendas-tab' }, table([
+        ['App', (a) => h('span', { class: 'item', title: a.nome }, a.nome), 'col-item'], ['Impressões', (a) => num(a.impressoes), 'num'],
+        ['eCPM', (a) => fmtBRL(a.ecpm), 'num'], ['No mês', (a) => fmtBRL(a.mes), 'num'], ['12 meses', (a) => fmtBRL(a.doze), 'num']], d.apps)));
+  }
+  const m = d.dias28;
+  return h('div', { class: 'panel vendas-panel' }, cabeca, nota, erro,
+    d.monetizado ? null : h('p', { class: 'note' }, 'O YouTube não liberou a receita deste canal. Isso é o normal quando o canal ainda não está no Programa de Parcerias. As visualizações e os inscritos aparecem mesmo assim.'),
+    h('div', { class: 'fat-meses' },
+      bloco('Receita no mês', d.monetizado ? fmtBRL(d.mes.valor) : '—', d.monetizado ? `mês anterior ${fmtBRL(d.anterior.valor)}` : 'sem monetização', true),
+      bloco('Visualizações em 28 dias', num(m.views), `${num(Math.round(m.minutos / 60))} horas assistidas`),
+      bloco('Inscritos', d.conta?.inscritos == null ? 'oculto' : num(d.conta.inscritos), `${m.inscritos >= 0 ? '+' : ''}${num(m.inscritos)} em 28 dias`)),
+    h('h3', { class: 'fat-sub' }, 'Vídeos mais vistos (28 dias)'),
+    h('div', { class: 'vendas-tab' }, table([
+      ['Vídeo', (v) => h('a', { class: 'item', href: `https://studio.youtube.com/video/${encodeURIComponent(v.id)}/analytics`, target: '_blank', rel: 'noopener noreferrer', title: v.titulo }, v.titulo), 'col-item'],
+      ['Views', (v) => num(v.views), 'num'], ['Horas', (v) => (v.minutos / 60).toLocaleString('pt-BR', { maximumFractionDigits: 1 }), 'num'],
+      ...(d.monetizado ? [['Receita', (v) => fmtBRL(v.valor), 'num']] : [])], d.videos)),
+    h('p', { class: 'fat-nota dig-pe' }, 'O YouTube leva cerca de 2 a 3 dias para fechar os números, então os últimos dias ainda sobem.'));
+}
+
 // Valor recebido da venda (sem custo de produção): calculado no servidor; enquanto não vem, venda − tarifa.
 function recebido(v) {
   if (v.liquido != null) return Number(v.liquido);
@@ -791,6 +902,7 @@ function render() {
   else if (page === 'settings') settingsPage(main);
   else if (page === 'calendar') calendarPage(main);
   else if (page === 'vendas') vendasPage(main);
+  else if (page === 'digital') digitalPage(main);
   else if (page === 'processo') processoPage(main);
   else pendingPage(main);
   document.title = `${title(page)} · Senembi T-Labs | ERP`;
@@ -808,10 +920,11 @@ const ICONS = {
   calendar: '<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
   settings: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><circle cx="12" cy="7.8" r=".9"/>',
   processo: '<path d="M4 6h10M4 12h7M4 18h10"/><path d="m15 11 2 2 4-4"/><circle cx="18" cy="18" r="2.5"/>',
+  digital: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/>',
   vendas: '<path d="M5 8h14l-1.2 11.2a1.5 1.5 0 0 1-1.5 1.3H7.7a1.5 1.5 0 0 1-1.5-1.3z"/><path d="M9 10V7a3 3 0 0 1 6 0v3"/>',
 };
 const TAB_MAIN = [['filaments', 'Filamentos'], ['products', 'Produtos'], ['orders', 'Pedidos'], ['vendas', 'Vendas']];
-const TAB_MORE = ['pending', 'processo', 'components', 'projects', 'calendar', 'settings'];
+const TAB_MORE = ['digital', 'pending', 'processo', 'components', 'projects', 'calendar', 'settings'];
 const icon = (k) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = ICONS[k]; return s; };
 
 function renderTabbar() {
