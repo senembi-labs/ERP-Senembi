@@ -147,6 +147,9 @@ test('rotas: exigem login, state assinado e concluem a conexão', async () => {
   const pedir = (caminho, init) => worker.fetch(new Request('https://erp.senembi.com' + caminho, init), e, ctx);
   assert.equal((await pedir('/google/conectar/admob')).headers.get('Location'), '/login');
   assert.equal((await pedir('/api/digital/estado')).status, 401);
+  const priv = await pedir('/privacidade'); // pública: o Google precisa abrir sem login
+  assert.equal(priv.status, 200);
+  assert.match(await priv.text(), /Política de Privacidade/);
   const login = await pedir('/login', { method: 'POST', body: new URLSearchParams({ username: 'u', password: 'p' }) });
   const headers = { Cookie: login.headers.get('Set-Cookie').split(';')[0] };
   const ida = new URL((await pedir('/google/conectar/youtube', { headers })).headers.get('Location'));

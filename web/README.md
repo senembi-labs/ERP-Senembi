@@ -96,7 +96,7 @@ Página **Digital Products** (no celular, em **Mais**), só na versão web. Most
 Configuração (uma vez):
 
 1. console.cloud.google.com → criar um projeto → **APIs e serviços → Biblioteca** → ativar **AdMob API**, **YouTube Analytics API** e **YouTube Data API v3**.
-2. **Tela de permissão OAuth**: tipo *Externo*. Depois, em *Público-alvo*, **Publicar app** (status *Em produção*). Em *Teste*, o Google derruba a autorização a cada 7 dias. Como o app é só para uso próprio e não foi verificado, o Google mostra um aviso ao conectar: **Avançado → Acessar**.
+2. **Tela de permissão OAuth**: tipo *Externo*. Em *Branding*, página inicial `https://erp.senembi.com`, política de privacidade `https://erp.senembi.com/privacidade` (pública, exigida para publicar) e domínio autorizado `senembi.com`. Depois, em *Público-alvo*, **Publicar app** (status *Em produção*). Em *Teste*, o Google derruba a autorização a cada 7 dias. Como o app é só para uso próprio e não foi verificado, o Google mostra um aviso ao conectar: **Avançado → Acessar**.
 3. **Credenciais → Criar ID do cliente OAuth → Aplicativo da Web**, com o URI de redirecionamento `https://erp.senembi.com/google/retorno`.
 4. Cloudflare → Worker `erp-senembi` → **Variables and Secrets**: `GOOGLE_CLIENT_ID` (Text) e `GOOGLE_CLIENT_SECRET` (Secret).
 5. No ERP, página Digital Products: **Conectar AdMob** e **Conectar YouTube**, marcando todas as permissões.
