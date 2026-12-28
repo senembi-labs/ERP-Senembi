@@ -283,3 +283,28 @@ td.acts-col, th.acts-col { width: 1%; padding-left: 0; padding-right: 6px; }
 .rowmenu-list button { display: block; width: 100%; text-align: left; background: none; border: 0; color: inherit; font: inherit; padding: 9px 12px; border-radius: 6px; cursor: pointer; }
 .rowmenu-list button:hover { background: var(--field); }
 .quote div small + b + small { display: block; font-size: 12px; margin-top: 2px; }
+
+/* Digital Products (AdMob e YouTube) */
+:root{--dig-admob:#2a78d6;--dig-youtube:#eb6834}
+@media (prefers-color-scheme: dark){:root{--dig-admob:#3987e5;--dig-youtube:#d95926}}
+.dig-admob{background:var(--dig-admob)}
+.dig-youtube{background:var(--dig-youtube)}
+.dig-legenda{display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:13px}
+.dig-legenda i,.dig-dica i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+.dig-max{margin-left:auto;color:var(--muted);font-size:12px}
+.dig-graf{display:grid;grid-template-columns:repeat(12,1fr);height:170px;margin:10px 0 8px}
+.dig-col{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;border-radius:6px}
+.dig-col:hover,.dig-col:focus-visible{background:var(--field)}
+.dig-area{flex:1;width:100%;display:flex;align-items:flex-end;justify-content:center;border-bottom:1px solid var(--border)}
+.dig-pilha{width:60%;max-width:24px;display:flex;flex-direction:column;gap:2px;border-radius:4px 4px 0 0;overflow:hidden}
+.dig-seg{flex-basis:0;min-height:1px}
+.dig-col small{font-size:10.5px;color:var(--muted)}
+.dig-dica{display:none;position:absolute;z-index:5;bottom:calc(100% - 40px);left:50%;transform:translateX(-50%);background:var(--panel);color:var(--ink);border:1px solid var(--border);border-radius:8px;box-shadow:0 6px 20px rgb(0 0 0 / .25);padding:8px 10px;font-size:12px;white-space:nowrap;pointer-events:none}
+.dig-dica span{display:block}
+.dig-col:hover .dig-dica,.dig-col:focus .dig-dica{display:block}
+.dig-col:nth-child(-n+3) .dig-dica{left:0;transform:none}
+.dig-col:nth-child(n+10) .dig-dica{left:auto;right:0;transform:none}
+.dig-tabela summary{cursor:pointer;color:var(--muted);font-size:13px;margin:4px 0 8px}
+.dig-pe{margin:10px 0 0}
+@media (max-width:600px){ .fat-qtd{overflow-wrap:anywhere} }
+a.item{color:inherit}
