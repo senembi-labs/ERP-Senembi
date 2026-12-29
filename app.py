@@ -1,4 +1,4 @@
-"""ERP Senembi T-Labs: catálogo, orçamentos, pedidos e projetos."""
+"""ERP Senembi T-Labs: catálogo, orçamentos e projetos."""
 from __future__ import annotations
 
 import calendar
@@ -22,7 +22,7 @@ BG, PANEL, DARK, GREEN, MINT, INK = '#edf5f1', '#ffffff', '#153b36', '#228659', 
 FIELD = '#f3f8f5'
 BORDER = '#cddfd3'
 PAGES = [('Filamentos', 'filaments'), ('Materiais Eletrônicos', 'components'),
-         ('Produtos', 'products'), ('Pedidos', 'orders'), ('Projetos', 'projects'),
+         ('Produtos', 'products'), ('Projetos', 'projects'),
          ('Informações adicionais', 'settings'), ('Calendário', 'calendar'),
          ('Tarefas Pendentes', 'pending')]
 KINDS = {'Impresso': 'printed', 'Eletrônico': 'electronic', 'Mecatrônico': 'mechatronic'}
@@ -283,7 +283,7 @@ class ERP:
         bar = tk.Frame(self.main, bg=BG)
         bar.pack(fill='x', padx=24, pady=(23, 10))
         tk.Label(bar, text=title, bg=BG, fg=DARK, font=('Segoe UI', 22, 'bold')).pack(side='left')
-        if self.current in ('filaments', 'components', 'products', 'orders', 'projects'):
+        if self.current in ('filaments', 'components', 'products', 'projects'):
             ActionButton(bar, '+ Adicionar', self.add, 'primary').pack(side='right')
             self.list_page()
         elif self.current == 'settings':
@@ -314,7 +314,6 @@ class ERP:
             'filaments': ('Código', 'Material', 'Descrição', 'Carretel (g)', 'Valor', 'Fornecedor'),
             'components': ('Código', 'Nome', 'Descrição', 'Qtd/pacote', 'Valor/pacote', 'Fornecedor'),
             'products': ('Código', 'Produto', 'Tipo', 'Custo', 'Preço sugerido', 'Estoque'),
-            'orders': ('OP', 'Cliente', 'Produtos', 'Entrega', 'Cobrança', 'Status', 'Pagamento'),
             'projects': ('Código', 'Projeto', 'Cliente', 'Prazo', 'Orçamento', 'Status'),
         }[kind]
         tools = tk.Frame(self.main, bg=BG)
@@ -332,9 +331,6 @@ class ERP:
                 values = (r['code'], r['name'], r['description'], r['quantity'], money(r['package_value']), r['supplier'])
             elif kind == 'products':
                 values = (r['code'], r['name'], r['type'], money(r['cost']), money(r['sale']), r.get('stock', 0))
-            elif kind == 'orders':
-                values = (r['code'], r['name'], r['summary'], display_date(r['due']),
-                          money(r['charge']), r['status'], r['payment'])
             else:
                 values = (r['code'], r['name'], r['client'], display_date(r['due']),
                           money(r['sale']), r['status'])
@@ -347,7 +343,7 @@ class ERP:
 
     def add(self):
         {'filaments': self.filament, 'components': self.component,
-         'products': self.product, 'orders': self.order, 'projects': self.project}[self.current]()
+         'products': self.product, 'projects': self.project}[self.current]()
 
     def edit(self):
         old = self.selected()
@@ -355,7 +351,7 @@ class ERP:
             messagebox.showinfo('Seleção', 'Selecione um registro.', parent=self.root)
             return
         {'filaments': self.filament, 'components': self.component,
-         'products': self.product, 'orders': self.order, 'projects': self.project}[self.current](old)
+         'products': self.product, 'projects': self.project}[self.current](old)
 
     def delete(self):
         old = self.selected()
@@ -491,7 +487,7 @@ class ERP:
         stock = entry(d.content, 'Estoque (unidades prontas)', get('stock', 0))
         listings = entry(d.content, 'Anúncios do Mercado Livre (MLB...)', ', '.join(get('ml_items', []) or []))
         shopee = entry(d.content, 'Anúncios da Shopee (número ou link)', ', '.join(get('shopee_items', []) or []))
-        form_note(d.content, 'As vendas pagas no Mercado Livre e na Shopee baixam este estoque e viram pedido (pela versão web). '
+        form_note(d.content, 'As vendas pagas no Mercado Livre e na Shopee baixam este estoque (pela versão web). '
                   'Também vincula sozinho quando o SKU do anúncio é o código do produto.')
         def save():
             units = number(stock.get(), 'Estoque', minimum=-1e9)
@@ -534,43 +530,6 @@ class ERP:
             payload.update(add_product_cost(quote, add_qty * add_cost, m))
             payload.update(stock=int(units), ml_items=linked, shopee_items=linked_shopee)
             self.store.save('products', name.get(), payload, id_=get('id') or None)
-        d.save_button(save)
-
-    def order(self, old=None):
-        d = Dialog(self, 'Pedido' + (f' · {old["code"]}' if old else ''))
-        get = lambda k, default='': old.get(k, default) if old else default
-        form_section(d.content, 'Cliente e entrega')
-        client = entry(d.content, 'Cliente', get('name'))
-        due = entry(d.content, 'Entrega (DD/MM/AAAA)', display_date(get('due')))
-        form_section(d.content, 'Produtos do pedido')
-        products = self.store.all('products')
-        selected = self.multi_select(d.content, 'Produtos', products, [x['id'] for x in get('items', [])])
-        qty = entry(d.content, 'Quantidades na ordem acima (ex.: 2,1)',
-                    ','.join(str(x['qty']) for x in get('items', [])), span=2)
-        form_section(d.content, 'Acompanhamento e cobrança')
-        status = choice(d.content, 'Status', ['Aberto', 'Em produção', 'Pronto', 'Entregue', 'Cancelado'], get('status', 'Aberto'))
-        payment = choice(d.content, 'Pagamento', ['Pendente', 'Parcial', 'Pago'], get('payment', 'Pendente'))
-        charge = entry(d.content, 'Cobrança manual (R$) · opcional',
-                       get('manual_charge'), span=2)
-        def save():
-            items = selected()
-            amounts = [s.strip() for s in qty.get().split(',') if s.strip()]
-            if not items or len(items) != len(amounts): raise ValueError('Selecione produtos e informe uma quantidade para cada um.')
-            lines = []
-            total = 0
-            for product, q in zip(items, amounts):
-                n = number(q, 'Quantidade', minimum=1)
-                if int(n) != n: raise ValueError('A quantidade deve ser inteira.')
-                # Congela o preço unitário no pedido para não mudar com edições no catálogo.
-                lines.append({'id': product['id'], 'code': product['code'], 'name': product['name'],
-                              'qty': int(n), 'unit_sale': product['sale']})
-                total += product['sale'] * int(n)
-            manual = charge.get().strip()
-            self.store.save('orders', client.get(), {'items': lines,
-                'summary': ', '.join(f'{x["qty"]}× {x["name"]}' for x in lines),
-                'suggested': amount(total), 'manual_charge': manual,
-                'charge': amount(number(manual, 'Cobrança') if manual else total),
-                'payment': payment.get()}, due.get(), status.get(), get('id') or None)
         d.save_button(save)
 
     def project(self, old=None):
@@ -756,8 +715,8 @@ class ERP:
         self.render()
 
     def pending_page(self):
-        tree = self.table(('Prazo', 'Origem', 'Tarefa ou entrega', 'Status'))
-        open_status = {'A fazer', 'Em andamento', 'Aberto', 'Em produção', 'Pronto'}
+        tree = self.table(('Prazo', 'Origem', 'Tarefa', 'Status'))
+        open_status = {'A fazer', 'Em andamento'}
         for i, event in enumerate(self.store.agenda()):
             if event['status'] in open_status:
                 tree.insert('', 'end', iid=str(i), values=(display_date(event['date']), event['source'],

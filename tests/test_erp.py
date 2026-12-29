@@ -16,7 +16,7 @@ class ERPTests(unittest.TestCase):
                          (10, 0.70, 90.70, 117.91))
         self.assertEqual(energy_cost(1000, 8, 1.2), 9.6)
 
-    def test_component_package_and_order_calendar(self):
+    def test_component_package_and_calendar(self):
         with tempfile.TemporaryDirectory() as temp:
             store = Store(Path(temp) / 'data.db')
             component = store.save('components', 'ESP32', {'quantity': 4, 'package_value': 80,
@@ -26,7 +26,7 @@ class ERPTests(unittest.TestCase):
             self.assertEqual((quote['material'], quote['cost'], quote['sale']), (40, 190, 237.5))
             project = store.save('projects', 'Painel', {}, '30/09/2026', 'Planejamento')
             store.add_task(project, 'Validar CAN', '28/09/2026')
-            store.save('orders', 'Cliente A', {'charge': 20}, '29/09/2026', 'Aberto')
+            store.add_task(project, 'Testar', '29/09/2026')
             self.assertEqual([x['date'] for x in store.agenda()], ['2026-09-28', '2026-09-29'])
             self.assertEqual(store.get(component)['code'], 'ELE-00001')
             store.remove(project)

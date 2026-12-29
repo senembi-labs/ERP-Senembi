@@ -70,7 +70,7 @@ test('webhook com assinatura errada é ignorado', async () => {
   assert.equal((await db.prepare('SELECT COUNT(*) n FROM site_vendas').first()).n, 0);
 });
 
-test('pedido pago vira pedido no ERP, baixa estoque uma vez e devolve no reembolso', async () => {
+test('pedido pago baixa estoque uma vez e devolve no reembolso', async () => {
   const db = await preparar();
   const e = env(db);
   // aguardando pagamento: só registra
@@ -80,15 +80,13 @@ test('pedido pago vira pedido no ERP, baixa estoque uma vez e devolve no reembol
   // pago
   corpo = JSON.stringify(pedido('processing'));
   const r = await SITE.receberWebhook(e, db, corpo, assinar(corpo));
-  assert.ok(r.recordId);
+  assert.equal(r.baixas.length, 1);
   assert.equal(await estoque(db, 14), 3);
   const v = await db.prepare('SELECT * FROM site_vendas WHERE order_id=?').bind('210').first();
   assert.equal(v.liquido, 25.5);
   assert.equal(v.comprador, 'Ana Lima');
   assert.match(v.sem_vinculo, /Brinde/);
-  const op = await db.prepare('SELECT * FROM records WHERE id=?').bind(r.recordId).first();
-  assert.equal(op.kind, 'orders');
-  assert.equal(JSON.parse(op.payload).origin, 'Site');
+  assert.equal((await db.prepare("SELECT COUNT(*) n FROM records WHERE kind='orders'").first()).n, 0);
   // repetido (order.updated) não baixa de novo
   corpo = JSON.stringify(pedido('completed'));
   await SITE.receberWebhook(e, db, corpo, assinar(corpo));
@@ -97,7 +95,6 @@ test('pedido pago vira pedido no ERP, baixa estoque uma vez e devolve no reembol
   corpo = JSON.stringify(pedido('refunded'));
   await SITE.receberWebhook(e, db, corpo, assinar(corpo));
   assert.equal(await estoque(db, 14), 5);
-  assert.equal((await db.prepare('SELECT status FROM records WHERE id=?').bind(r.recordId).first()).status, 'Cancelado');
   // observação do cliente vira mensagem
   const m = await db.prepare("SELECT * FROM site_mensagens WHERE tipo='pedido'").first();
   assert.equal(m.texto, 'Pode ser dourado?');

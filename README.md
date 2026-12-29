@@ -1,6 +1,6 @@
 # ERP Senembi T-Labs
 
-Aplicativo Windows local para filamentos, materiais eletrônicos, produtos, pedidos e projetos. Interface em português, banco SQLite em `%LOCALAPPDATA%\Senembi\ERP\senembi.db`. O arquivo de dados fica fora do executável e não é alterado pela atualização.
+Aplicativo Windows local para filamentos, materiais eletrônicos, produtos e projetos. Interface em português, banco SQLite em `%LOCALAPPDATA%\Senembi\ERP\senembi.db`. O arquivo de dados fica fora do executável e não é alterado pela atualização.
 
 ## Executar
 
@@ -22,9 +22,8 @@ Para sincronizar este app com a versão web, clique em **Configurar web** e info
 - Eletrônico: soma quantidade × custo unitário de cada componente e horas de preparo × valor da hora técnica.
 - Mecatrônico: soma os custos dos produtos impressos e eletrônicos escolhidos e horas de integração. Um conjunto representa uma unidade de cada produto escolhido.
 - Preço sugerido de qualquer produto = custo × (1 + percentual de lucro / 100). É um acréscimo sobre o custo, não margem líquida contábil. Impostos, frete e taxas devem ser incluídos pelo usuário em um orçamento externo, caso aplicáveis.
-- Pedido: `OP-00001`, cliente, itens e quantidades, prazo, valor sugerido, ajuste manual, status e pagamento. O preço de cada item é congelado na criação do pedido.
 - Projeto: escopo, objetivo, restrições, qualidade/aceitação, riscos, prazo e orçamento por horas + materiais. Cria uma subtarefa inicial; o Kanban possui as colunas A fazer, Em andamento e Concluído.
-- Calendário reúne entrega de pedidos e prazos das subtarefas; Pendências lista por prazo os eventos abertos.
+- Calendário reúne os prazos das subtarefas; Pendências lista por prazo os eventos abertos.
 
 Os preços por hora são **exemplos editáveis**, sem caráter de tabela oficial: a página Informações adicionais permite alterar cada especialidade, tarifa de energia, potência da impressora, lucro e valores gerais. Orçamentos existentes guardam os valores calculados no cadastro; para aplicar novos parâmetros, edite e salve cada produto/projeto.
 

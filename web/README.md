@@ -39,7 +39,7 @@ A cada push na `main` que altere `web/`, o Cloudflare publica de novo. O workflo
 
 No app desktop, use **Configurar web** e informe o endereço (`https://erp.senembi.com`), o `ERP_SYNC_TOKEN` e o número do computador (1 no primeiro PC, 2 no segundo, e assim por diante). Depois disso o app sincroniza ao abrir, a cada 5 minutos, ao fechar e pelo botão **Sincronizar**.
 
-- **O que vai:** filamentos, materiais, produtos, pedidos, projetos, subtarefas, parâmetros e exclusões.
+- **O que vai:** filamentos, materiais, produtos, projetos, subtarefas, parâmetros e exclusões.
 - **Mesmo item alterado nos dois lados:** vale a alteração mais recente, comparando o relógio de quem alterou. Mantenha o relógio do PC no automático.
 - **Exclusão contra alteração:** se a alteração for posterior à exclusão, o item continua existindo.
 - **Mesmo código criado dos dois lados sem sincronizar** (por exemplo, `OP-00007` na web e no PC): o registro que chegou por último recebe o próximo número, e o app mostra a troca na barra lateral.
@@ -52,7 +52,7 @@ No app desktop, use **Configurar web** e informe o endereço (`https://erp.senem
 Página **Vendas** (no celular, botão **Vendas** da barra inferior), com uma aba para cada canal. Endereços antigos `/#mercadolivre` abrem esta página.
 
 ### Mercado Livre
- Cada venda **paga** de um anúncio vinculado vira um pedido no ERP (pagamento "Pago", valor cobrado = total da venda no ML, tarifa do ML guardada no pedido) e baixa o **estoque** do produto. Se a venda for cancelada, o estoque volta e o pedido fica "Cancelado". Vendas feitas antes da primeira conexão são ignoradas.
+ Cada venda **paga** de um anúncio vinculado baixa o **estoque** do produto. Se a venda for cancelada, o estoque volta. Vendas feitas antes da primeira conexão são ignoradas.
 
 - **Vínculo anúncio ↔ produto:** pela tabela "Anúncios e produtos" da página, pelo campo *Anúncios do Mercado Livre* do produto (aceita `MLB123…`, link do anúncio ou `MLB123…:variação`) ou, sem fazer nada, quando o **SKU** do anúncio é o código do produto (`PRD-00001`). Venda de anúncio sem vínculo aparece com ⚠️ na lista, sem baixar estoque.
 - **Estoque:** campo novo do produto (web e desktop), sincronizado com o app. Pode ficar negativo, para mostrar venda sem peça pronta.
@@ -67,7 +67,7 @@ Configuração (uma vez):
 
 ### Shopee
 
-Mesmo comportamento do Mercado Livre (pedido "Pago", baixa de estoque, cancelamento devolve, vendas antes da conexão ignoradas), pela Shopee Open Platform API v2 (`src/shopee.js`).
+Mesmo comportamento do Mercado Livre (baixa de estoque, cancelamento devolve, vendas antes da conexão ignoradas), pela Shopee Open Platform API v2 (`src/shopee.js`).
 
 - **Conta exigida pela Shopee no Brasil:** vendedor **com CNPJ** ("Registered Business Seller") com pelo menos 1 pedido nos últimos 30 dias. O tipo pessoa física está fechado para o BR. App da categoria **Seller In-House System**.
 - **Vínculo:** aba Shopee da página Vendas, campo *Anúncios da Shopee* do produto (número do anúncio, `anúncio:model_id` para variação ou link `…-i.LOJA.ANÚNCIO`) ou **SKU** do anúncio/variação igual ao código do produto.
@@ -104,7 +104,7 @@ Configuração (uma vez):
 
 ## Diferenças em relação ao desktop
 
-- Não há página Pedidos: as vendas ficam em Vendas. Cada venda paga ainda grava um registro interno (`orders`), usado na baixa e na devolução de estoque e enviado ao desktop pela sincronização. O Calendário e as Tarefas Pendentes mostram só as subtarefas dos projetos.
+- Não há página Pedidos: as vendas ficam em Vendas. O tipo antigo `orders` só é aceito na importação e na sincronização de bancos antigos. O Calendário e as Tarefas Pendentes mostram só as subtarefas dos projetos.
 - Produto eletrônico: a quantidade é digitada ao lado de cada item marcado, e não mais numa lista "2,1,4".
 - Produto: o formulário mostra uma prévia do orçamento, calculada no servidor, antes de salvar.
 - Backup em pasta e atualizador do EXE não se aplicam à web.

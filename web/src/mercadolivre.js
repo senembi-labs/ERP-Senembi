@@ -1,15 +1,15 @@
 // Integração com o Mercado Livre: login OAuth da conta de vendedor, notificações de venda (tópico orders_v2),
-// criação do pedido no ERP e baixa de estoque do produto vinculado.
+// baixa de estoque do produto vinculado.
 //
 // Variáveis no Cloudflare: ML_APP_ID e ML_CLIENT_SECRET.
 // Tokens e estado ficam nas tabelas `integracoes` e `ml_vendas` do D1, que NÃO entram na sincronização
-// com o app desktop (só o pedido criado e o estoque do produto, que estão em `records`, sincronizam).
+// com o app desktop (só o estoque do produto, que está em `records`, sincroniza).
 import { amount, normalizeMlItems, Store, UserError } from './core.js';
 import { mesesRecentes, resumoVendas } from './vendas.js';
 
 const API = 'https://api.mercadolibre.com';
 const AUTH = 'https://auth.mercadolivre.com.br/authorization';
-const CONTADAS = new Set(['paid']); // venda confirmada: cria o pedido e baixa o estoque
+const CONTADAS = new Set(['paid']); // venda confirmada: baixa o estoque
 const CANCELADAS = new Set(['cancelled', 'invalid']); // devolve o estoque
 
 const ESQUEMA = [
@@ -84,7 +84,7 @@ export async function concluirLogin(env, db, code, origem, codeVerifier) {
   const tok = await pedirToken(env, { grant_type: 'authorization_code', code, redirect_uri: `${origem}/ml/retorno`, code_verifier: codeVerifier });
   const antigo = await ler(db, 'ml_auth');
   const me = await fetch(`${API}/users/me`, { headers: { Authorization: `Bearer ${tok.access_token}` } }).then((r) => r.json()).catch(() => ({}));
-  // Vendas anteriores à primeira conexão não geram pedido nem baixa de estoque (seriam histórico).
+  // Vendas anteriores à primeira conexão não baixam estoque (seriam histórico).
   const desde = antigo && antigo.user_id === tok.user_id && antigo.desde ? antigo.desde : new Date().toISOString();
   await gravar(db, 'ml_auth', { ...tok, apelido: me.nickname || '', desde });
 }
@@ -122,7 +122,7 @@ export async function processarVenda(env, db, orderId) {
   await garantirTabelas(db);
   const { data: o, auth } = await ml(env, db, `/orders/${orderId}`);
   if (String(o.seller?.id) !== String(auth.user_id)) return null;
-  // Venda anterior à ligação: só aparece na lista (sem pedido nem baixa de estoque).
+  // Venda anterior à ligação: só aparece na lista (sem baixa de estoque).
   if (auth.desde && o.date_created && new Date(o.date_created) < new Date(auth.desde)) { await registrarHistorico(db, o); return null; }
 
   const store = new Store(db);
@@ -134,7 +134,7 @@ export async function processarVenda(env, db, orderId) {
   const total = amount(o.total_amount ?? itens.reduce((t, x) => t + x.unit_price * x.quantity, 0));
   const tarifa = amount(itens.reduce((t, x) => t + (Number(x.sale_fee) || 0) * (Number(x.quantity) || 1), 0));
 
-  // 1) Venda paga e ainda não baixada: cria o pedido e baixa o estoque.
+  // 1) Venda paga e ainda não baixada: baixa o estoque.
   if (CONTADAS.has(o.status) && !(antes && antes.baixado)) {
     // Reserva a venda antes de mexer no estoque: notificações repetidas não baixam duas vezes.
     const reserva = await db.prepare(`INSERT INTO ml_vendas(order_id,status,baixado,comprador,resumo,total,tarifa,criado_em,atualizado_em)
@@ -151,39 +151,29 @@ export async function processarVenda(env, db, orderId) {
       if (!p) { semVinculo.push(`${x.item?.id}${x.item?.variation_id ? `:${x.item.variation_id}` : ''} (${x.item?.title || ''})`); continue; }
       const igual = linhas.find((l) => l.id === p.id);
       if (igual) igual.qty += Number(x.quantity) || 1;
-      else linhas.push({ id: p.id, code: p.code, name: p.name, qty: Number(x.quantity) || 1, unit_sale: amount(x.unit_price) });
+      else linhas.push({ id: p.id, qty: Number(x.quantity) || 1 });
     }
-    let recordId = null;
-    let codigo = '';
-    const baixas = [];
     if (linhas.length) {
       try {
-        recordId = await store.save('orders', `ML ${comprador}`.slice(0, 200), {
-        items: linhas, summary: linhas.map((l) => `${l.qty}× ${l.name}`).join(', '),
-        suggested: amount(linhas.reduce((t, l) => t + l.unit_sale * l.qty, 0)), manual_charge: '',
-        charge: total, payment: 'Pago', origin: 'Mercado Livre', ml_order_id: orderId, ml_fee: tarifa,
-        }, '', 'Aberto');
+        // Baixa atômica (json_set no próprio UPDATE): duas vendas simultâneas do mesmo produto não se sobrescrevem.
+        await db.batch(linhas.map((l) => db.prepare(
+          "UPDATE records SET payload=json_set(payload,'$.stock',COALESCE(json_extract(payload,'$.stock'),0)-?) WHERE id=? AND kind='products'")
+          .bind(l.qty, l.id)));
       } catch (e) {
-        // Libera a venda para a próxima tentativa (notificação repetida ou cron).
+        // Libera a venda para a próxima tentativa (aviso repetido ou cron).
         await db.prepare('UPDATE ml_vendas SET baixado=0 WHERE order_id=?').bind(orderId).run();
         throw e;
       }
-      codigo = (await store.get(recordId)).code;
-      // Baixa atômica (json_set no próprio UPDATE): duas vendas simultâneas do mesmo produto não se sobrescrevem.
-      await db.batch(linhas.map((l) => db.prepare(
-        "UPDATE records SET payload=json_set(payload,'$.stock',COALESCE(json_extract(payload,'$.stock'),0)-?) WHERE id=? AND kind='products'")
-        .bind(l.qty, l.id)));
-      for (const l of linhas) baixas.push({ id: l.id, qty: l.qty });
     }
-    await db.prepare('UPDATE ml_vendas SET record_id=?, sem_vinculo=?, baixas=? WHERE order_id=?')
-      .bind(recordId, semVinculo.join('; '), JSON.stringify(baixas), orderId).run();
+    await db.prepare('UPDATE ml_vendas SET sem_vinculo=?, baixas=? WHERE order_id=?')
+      .bind(semVinculo.join('; '), JSON.stringify(linhas), orderId).run();
 
     await db.prepare('UPDATE ml_vendas SET envio=?, envio_id=? WHERE order_id=?')
       .bind(await situacaoEnvio(env, db, o), String(o.shipping?.id || ''), orderId).run();
-    return { orderId, recordId, codigo };
+    return { orderId, baixas: linhas };
   }
 
-  // 2) Venda cancelada depois da baixa: devolve o estoque e cancela o pedido no ERP.
+  // 2) Venda cancelada depois da baixa: devolve o estoque.
   if (CANCELADAS.has(o.status) && antes && antes.baixado && antes.status !== o.status) {
     const ok = await db.prepare('UPDATE ml_vendas SET status=?, baixado=0, atualizado_em=? WHERE order_id=? AND baixado=1 RETURNING order_id')
       .bind(o.status, agora, orderId).first();
@@ -192,7 +182,6 @@ export async function processarVenda(env, db, orderId) {
     const stmts = baixas.map((b) => db.prepare(
       "UPDATE records SET payload=json_set(payload,'$.stock',COALESCE(json_extract(payload,'$.stock'),0)+?) WHERE id=? AND kind='products'")
       .bind(b.qty, b.id));
-    if (antes.record_id) stmts.push(db.prepare("UPDATE records SET status='Cancelado' WHERE id=? AND kind='orders'").bind(antes.record_id));
     if (stmts.length) await db.batch(stmts);
     await db.prepare("UPDATE ml_vendas SET envio='cancelado' WHERE order_id=?").bind(orderId).run();
     return { orderId, cancelada: true };
@@ -350,7 +339,7 @@ export async function buscarVendasRecentes(env, db, dias = 3) {
 export async function estado(env, db, origem) {
   await garantirTabelas(db);
   const auth = await ler(db, 'ml_auth');
-  const { results } = await db.prepare(`SELECT v.*, r.code AS pedido FROM ml_vendas v LEFT JOIN records r ON r.id=v.record_id
+  const { results } = await db.prepare(`SELECT v.* FROM ml_vendas v
     ORDER BY v.criado_em DESC LIMIT 100`).all();
   return {
     configurado: configurado(env),

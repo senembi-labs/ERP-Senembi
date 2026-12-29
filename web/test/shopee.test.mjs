@@ -103,7 +103,7 @@ test('acha o produto por variação, anúncio e SKU', () => {
   assert.equal(SP.acharProduto(ps, { item_id: 9 }), null);
 });
 
-test('venda paga cria pedido, baixa estoque uma vez só e registra a tarifa', async () => {
+test('venda paga baixa estoque uma vez só, sem criar pedido, e registra a tarifa', async () => {
   const { db, store } = await preparar();
   const sent = [];
   mockFetch({ '2612100ABCD1': pedido('2612100ABCD1', 'READY_TO_SHIP', [
@@ -112,24 +112,19 @@ test('venda paga cria pedido, baixa estoque uma vez só e registra a tarifa', as
     { item_id: 333000333, item_name: 'Sem vínculo', model_quantity_purchased: 1, model_discounted_price: 5 }]) }, sent);
   const e = env(db);
   const r = await SP.processarVenda(e, db, '2612100ABCD1');
-  assert.ok(r.recordId);
+  assert.deepEqual(r.baixas, [{ id: 16, qty: 2 }, { id: 32, qty: 1 }]);
   assert.equal((await store.get(16)).stock, 3);
   assert.equal((await store.get(32)).stock, -1);
-  const p = await store.get(r.recordId);
-  assert.equal(p.payment, 'Pago');
-  assert.equal(p.origin, 'Shopee');
-  assert.equal(p.charge, 84);
-  assert.equal(p.shopee_fee, 6);
-  assert.deepEqual(p.items.map((x) => [x.id, x.qty, x.unit_sale]), [[16, 2, 35], [32, 1, 9]]);
-  const linha = await db.prepare("SELECT sem_vinculo, tarifa FROM shopee_vendas WHERE order_id='2612100ABCD1'").first();
+  const linha = await db.prepare("SELECT sem_vinculo, total, tarifa FROM shopee_vendas WHERE order_id='2612100ABCD1'").first();
   assert.match(linha.sem_vinculo, /333000333/);
+  assert.equal(linha.total, 84);
   assert.equal(linha.tarifa, 6);
 
   // Push repetido, mudança para SHIPPED e cron: nada muda.
   assert.equal(await SP.processarVenda(e, db, '2612100ABCD1'), null);
   await SP.buscarVendasRecentes(e, db);
   assert.equal((await store.get(16)).stock, 3);
-  assert.equal((await store.all('orders')).length, 1);
+  assert.equal((await store.all('orders')).length, 0);
   assert.ok(sent.every((u) => u.origin === HOST));
 });
 
@@ -138,7 +133,7 @@ test('cancelamento devolve o estoque; IN_CANCEL ainda não', async () => {
   const orders = { SN600AAAAAA: pedido('SN600AAAAAA', 'READY_TO_SHIP', [{ item_id: 111000111, model_quantity_purchased: 1, model_discounted_price: 30 }]) };
   mockFetch(orders, []);
   const e = env(db);
-  const { recordId } = await SP.processarVenda(e, db, 'SN600AAAAAA');
+  await SP.processarVenda(e, db, 'SN600AAAAAA');
   assert.equal((await store.get(16)).stock, 4);
   orders.SN600AAAAAA = { ...orders.SN600AAAAAA, order_status: 'IN_CANCEL' };
   await SP.processarVenda(e, db, 'SN600AAAAAA');
@@ -146,7 +141,6 @@ test('cancelamento devolve o estoque; IN_CANCEL ainda não', async () => {
   orders.SN600AAAAAA = { ...orders.SN600AAAAAA, order_status: 'CANCELLED' };
   await SP.processarVenda(e, db, 'SN600AAAAAA');
   assert.equal((await store.get(16)).stock, 5);
-  assert.equal((await store.get(recordId)).status, 'Cancelado');
   await SP.processarVenda(e, db, 'SN600AAAAAA');
   assert.equal((await store.get(16)).stock, 5);
 });

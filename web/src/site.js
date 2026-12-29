@@ -3,7 +3,7 @@
 // Como os dados chegam (nada de plugin novo no WordPress além de um script no rodapé):
 // 1) Pedidos: webhooks do WooCommerce (order.created / order.updated) em POST /site/pedido,
 //    assinados com HMAC-SHA256 (cabeçalho X-WC-Webhook-Signature, base64) com o segredo de `site_auth`.
-//    Pedido pago (processing/completed) vira pedido no ERP e baixa o estoque, igual ML e Shopee.
+//    Pedido pago (processing/completed) baixa o estoque, igual ML e Shopee.
 // 2) Visitas, cliques em WhatsApp/e-mail e carrinhos: o script do rodapé do site (scriptRodape) manda
 //    eventos para POST /site/evento. O carrinho vem da Store API do próprio WooCommerce, lida no navegador.
 // 3) Mensagens: observação do cliente no pedido, cliques em "Chamar no WhatsApp"/"Enviar e-mail" e
@@ -153,7 +153,7 @@ export async function processarPedido(env, db, o) {
   }
   const anteriorAoInicio = cfg.desde && new Date(criado) < new Date(cfg.desde);
 
-  // 1) Pago e ainda não baixado: cria o pedido no ERP e baixa o estoque.
+  // 1) Pago e ainda não baixado: baixa o estoque.
   if (PAGAS.has(status) && !anteriorAoInicio) {
     const reserva = await db.prepare('UPDATE site_vendas SET baixado=1 WHERE order_id=? AND baixado=0 RETURNING order_id').bind(orderId).first();
     if (!reserva) return null;
@@ -163,43 +163,35 @@ export async function processarPedido(env, db, o) {
     const semVinculo = [];
     for (const x of itens) {
       const p = acharProduto(produtos, x);
-      const unit = amount((Number(x.total) || 0) / qtd(x));
       if (!p) { semVinculo.push(`${x.sku || x.product_id} (${nomeItem(x)})`); continue; }
       const igual = linhas.find((l) => l.id === p.id);
       if (igual) igual.qty += qtd(x);
-      else linhas.push({ id: p.id, code: p.code, name: p.name, qty: qtd(x), unit_sale: unit });
+      else linhas.push({ id: p.id, qty: qtd(x) });
     }
-    let recordId = null;
-    const baixas = [];
     if (linhas.length) {
       try {
-        recordId = await store.save('orders', `Site ${comprador}`.slice(0, 200), {
-          items: linhas, summary: linhas.map((l) => `${l.qty}× ${l.name}`).join(', '),
-          suggested: amount(linhas.reduce((t, l) => t + l.unit_sale * l.qty, 0)), manual_charge: '',
-          charge: total, payment: 'Pago', origin: 'Site', site_order: orderId, site_shipping: frete,
-        }, '', 'Aberto');
+        // Baixa atômica (json_set no próprio UPDATE): duas vendas simultâneas do mesmo produto não se sobrescrevem.
+        await db.batch(linhas.map((l) => db.prepare(
+          "UPDATE records SET payload=json_set(payload,'$.stock',COALESCE(json_extract(payload,'$.stock'),0)-?) WHERE id=? AND kind='products'")
+          .bind(l.qty, l.id)));
       } catch (e) {
+        // Libera a venda para a próxima tentativa (aviso repetido ou cron).
         await db.prepare('UPDATE site_vendas SET baixado=0 WHERE order_id=?').bind(orderId).run();
         throw e;
       }
-      await db.batch(linhas.map((l) => db.prepare(
-        "UPDATE records SET payload=json_set(payload,'$.stock',COALESCE(json_extract(payload,'$.stock'),0)-?) WHERE id=? AND kind='products'")
-        .bind(l.qty, l.id)));
-      for (const l of linhas) baixas.push({ id: l.id, qty: l.qty });
     }
-    await db.prepare('UPDATE site_vendas SET record_id=?, sem_vinculo=?, baixas=? WHERE order_id=?')
-      .bind(recordId, semVinculo.join('; '), JSON.stringify(baixas), orderId).run();
-    return { orderId, recordId };
+    await db.prepare('UPDATE site_vendas SET sem_vinculo=?, baixas=? WHERE order_id=?')
+      .bind(semVinculo.join('; '), JSON.stringify(linhas), orderId).run();
+    return { orderId, baixas: linhas };
   }
 
-  // 2) Cancelado/reembolsado depois da baixa: devolve o estoque e cancela o pedido no ERP.
+  // 2) Cancelado/reembolsado depois da baixa: devolve o estoque.
   if (CANCELADAS.has(status) && antes && antes.baixado) {
     const ok = await db.prepare('UPDATE site_vendas SET baixado=0 WHERE order_id=? AND baixado=1 RETURNING order_id').bind(orderId).first();
     if (!ok) return null;
     const stmts = JSON.parse(antes.baixas || '[]').map((b) => db.prepare(
       "UPDATE records SET payload=json_set(payload,'$.stock',COALESCE(json_extract(payload,'$.stock'),0)+?) WHERE id=? AND kind='products'")
       .bind(b.qty, b.id));
-    if (antes.record_id) stmts.push(db.prepare("UPDATE records SET status='Cancelado' WHERE id=? AND kind='orders'").bind(antes.record_id));
     stmts.push(db.prepare("UPDATE site_vendas SET baixas='[]' WHERE order_id=?").bind(orderId));
     await db.batch(stmts);
     return { orderId, cancelada: true };
@@ -370,7 +362,7 @@ export async function estado(env, db, origem) {
   const cfg = await configuracao(env, db);
   const [{ results: vendas }, { results: carrinhos }, { results: mensagens }] = await Promise.all([
     db.prepare(`SELECT v.order_id, v.status, v.comprador, v.resumo, v.total, v.tarifa, v.frete, v.liquido, v.pagamento, v.nota,
-      v.sem_vinculo, v.criado_em, r.code AS pedido FROM site_vendas v LEFT JOIN records r ON r.id=v.record_id
+      v.sem_vinculo, v.criado_em FROM site_vendas v
       ORDER BY v.criado_em DESC LIMIT 30`).all(),
     // Sem checkout: parado há mais de 1 hora sem virar pedido (os últimos 30 dias).
     db.prepare(`SELECT vid, resumo, total, qtd, email, nome, checkout, criado_em, atualizado_em FROM site_carrinhos

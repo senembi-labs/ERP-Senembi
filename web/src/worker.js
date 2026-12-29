@@ -5,7 +5,7 @@
 //    /site/*: pedidos (webhook do WooCommerce) e visitas/carrinhos da loja virtual senembi.com.br (src/site.js).
 //    /google/*: login do Google para os ganhos do AdMob, do YouTube e da Workana (página Digital Products, src/google.js).
 // 4) O resto vem da pasta public/ (binding ASSETS).
-import { DEFAULT_RATES, KINDS, Store, UserError } from './core.js';
+import { DEFAULT_RATES, Store, UserError } from './core.js';
 import * as ML from './mercadolivre.js';
 import * as SP from './shopee.js';
 import * as SITE from './site.js';
@@ -120,7 +120,7 @@ async function corpo(request) {
   try { return await request.json(); } catch { throw new UserError('JSON inválido.'); }
 }
 const SAVERS = { filaments: 'saveFilament', components: 'saveComponent', products: 'saveProduct',
-  orders: 'saveOrder', projects: 'saveProject' };
+  projects: 'saveProject' };
 
 async function api(request, env, path, ctx) {
   const store = new Store(env.DB);
@@ -128,10 +128,10 @@ async function api(request, env, path, ctx) {
   let r;
   if (path === '/api/estado' && m === 'GET') {
     const data = { settings: await store.settings(), rates: Object.keys(DEFAULT_RATES), tasks: await store.tasks() };
-    for (const k of KINDS) data[k] = await store.all(k);
+    for (const k of Object.keys(SAVERS)) data[k] = await store.all(k);
     return json(data);
   }
-  if ((r = path.match(/^\/api\/registros\/(\w+)(?:\/(\d+))?$/)) && KINDS.includes(r[1])) {
+  if ((r = path.match(/^\/api\/registros\/(\w+)(?:\/(\d+))?$/)) && Object.hasOwn(SAVERS, r[1])) {
     const id = r[2] ? Number(r[2]) : null;
     if (m === 'POST' && id == null) return json({ id: await store[SAVERS[r[1]]](await corpo(request), null) }, 201);
     if (m === 'PUT' && id != null) return json({ id: await store[SAVERS[r[1]]](await corpo(request), id) });
