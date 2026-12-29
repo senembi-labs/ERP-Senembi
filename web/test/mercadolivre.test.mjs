@@ -87,7 +87,7 @@ test('acha o produto por variação, anúncio e SKU', () => {
   assert.equal(ML.acharProduto(ps, { id: 'MLB9' }), null);
 });
 
-test('venda paga cria pedido, baixa estoque uma vez só', async () => {
+test('venda paga baixa estoque uma vez só, sem criar pedido', async () => {
   const { db, store } = await preparar();
   const sent = [];
   mockFetch({ 500: venda(500, 'paid', [
@@ -96,38 +96,33 @@ test('venda paga cria pedido, baixa estoque uma vez só', async () => {
     { item: { id: 'MLB3330003', title: 'Sem vínculo' }, quantity: 1, unit_price: 5 }]) }, sent);
   const e = env(db);
   const r = await ML.processarVenda(e, db, '500');
-  assert.ok(r.recordId);
+  assert.deepEqual(r.baixas, [{ id: 16, qty: 2 }, { id: 32, qty: 1 }]);
   assert.equal((await store.get(16)).stock, 3);
   assert.equal((await store.get(32)).stock, -1);
-  const pedido = await store.get(r.recordId);
-  assert.equal(pedido.kind, 'orders');
-  assert.equal(pedido.payment, 'Pago');
-  assert.equal(pedido.charge, 84); // total pago no ML, inclusive o item sem vínculo
-  assert.deepEqual(pedido.items.map((x) => [x.id, x.qty, x.unit_sale]), [[16, 2, 35], [32, 1, 9]]);
-  assert.equal(pedido.ml_fee, 8.4); // tarifa por unidade × 2
-  const linha = await db.prepare("SELECT sem_vinculo FROM ml_vendas WHERE order_id='500'").first();
+  const linha = await db.prepare("SELECT sem_vinculo, total, tarifa FROM ml_vendas WHERE order_id='500'").first();
   assert.match(linha.sem_vinculo, /MLB3330003/);
+  assert.equal(linha.total, 84); // total pago no ML, inclusive o item sem vínculo
+  assert.equal(linha.tarifa, 8.4); // tarifa por unidade × 2
 
   // Notificação repetida e cron: nada muda.
   assert.equal(await ML.processarVenda(e, db, '500'), null);
   await ML.buscarVendasRecentes(e, db);
   assert.equal((await store.get(16)).stock, 3);
-  assert.equal((await store.all('orders')).length, 1);
+  assert.equal((await store.all('orders')).length, 0);
   assert.ok(sent.every((u) => u.startsWith('https://api.mercadolibre.com/')));
 });
 
-test('cancelamento devolve o estoque e cancela o pedido', async () => {
+test('cancelamento devolve o estoque uma vez só', async () => {
   const { db, store } = await preparar();
   const sent = [];
   const orders = { 600: venda(600, 'paid', [{ item: { id: 'MLB1110001', title: 'Suporte' }, quantity: 1, unit_price: 30 }]) };
   mockFetch(orders, sent);
   const e = env(db);
-  const { recordId } = await ML.processarVenda(e, db, '600');
+  await ML.processarVenda(e, db, '600');
   assert.equal((await store.get(16)).stock, 4);
   orders[600] = { ...orders[600], status: 'cancelled' };
   await ML.processarVenda(e, db, '600');
   assert.equal((await store.get(16)).stock, 5);
-  assert.equal((await store.get(recordId)).status, 'Cancelado');
   await ML.processarVenda(e, db, '600');
   assert.equal((await store.get(16)).stock, 5);
   assert.ok(sent.every((u) => u.startsWith('https://api.mercadolibre.com/')));

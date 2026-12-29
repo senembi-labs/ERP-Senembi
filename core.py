@@ -24,6 +24,7 @@ DEFAULT_RATES = {
 }
 DEFAULT_SETTINGS = {'kwh': 1.0, 'printer_w': 350, 'profit': 30,
                     'modeling_hour': 100, 'electronics_hour': 120, 'technical_hour': 120}
+# 'orders' (antigos pedidos) não tem mais página; o prefixo fica para sincronizar bancos antigos.
 PREFIXES = {'components': 'ELE', 'products': 'PRD',
             'orders': 'OP', 'projects': 'PRO'}
 # IDs separados por dispositivo (id % 16): 0 = versão web, 1–15 = computadores com este app.
@@ -374,8 +375,6 @@ class Store:
             self.db.execute('DELETE FROM tasks WHERE id=?', (id_,))
 
     def agenda(self):
-        orders = [{'date': r['due'], 'source': r['code'], 'description': 'Entrega: '+r['name'],
-                   'status': r['status']} for r in self.all('orders') if r['due']]
         tasks = [{'date': t['due'], 'source': 'Projeto', 'description': t['project']+' · '+t['title'],
                   'status': t['status']} for t in self.tasks() if t['due']]
-        return sorted(orders + tasks, key=lambda x: x['date'])
+        return sorted(tasks, key=lambda x: x['date'])

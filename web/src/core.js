@@ -15,11 +15,10 @@ export const DEFAULT_RATES = {
 export const DEFAULT_SETTINGS = { kwh: 1.0, printer_w: 350, profit: 30,
   modeling_hour: 100, electronics_hour: 120, technical_hour: 120 };
 export const PREFIXES = { components: 'ELE', products: 'PRD', orders: 'OP', projects: 'PRO' };
+// 'orders' (antigos pedidos) não tem mais página: continua aceito só para importar backups e sincronizar bancos antigos.
 export const KINDS = ['filaments', 'components', 'products', 'orders', 'projects'];
 export const MATERIALS = ['PLA', 'PETG', 'ABS', 'ASA', 'TPU', 'PA', 'PA-CF', 'Outro'];
 export const PRODUCT_TYPES = ['Impresso', 'Eletrônico', 'Mecatrônico'];
-export const ORDER_STATUS = ['Aberto', 'Em produção', 'Pronto', 'Entregue', 'Cancelado'];
-export const PAYMENT_STATUS = ['Pendente', 'Parcial', 'Pago'];
 export const PROJECT_STATUS = ['Planejamento', 'Em desenvolvimento', 'Validação', 'Concluído', 'Cancelado'];
 export const TASK_STATUS = ['A fazer', 'Em andamento', 'Concluído'];
 
@@ -358,31 +357,6 @@ export class Store {
     payload.ml_items = normalizeMlItems(input.ml_items);
     payload.shopee_items = normalizeShopeeItems(input.shopee_items);
     return this.save('products', input.name, payload, '', '', id);
-  }
-
-  async saveOrder(input, id) {
-    const list = Array.isArray(input.items) ? input.items : [];
-    if (!list.length) throw new UserError('Selecione produtos e informe uma quantidade para cada um.');
-    const products = new Map((await this.byIds('products', list.map((x) => x.id))).map((p) => [p.id, p]));
-    const old = id != null ? await this.get(id) : null;
-    const frozen = new Map((old?.items || []).map((x) => [x.id, x]));
-    let total = 0;
-    const lines = list.map((x) => {
-      const n = number(x.qty, 'Quantidade', 1);
-      if (!Number.isInteger(n)) throw new UserError('A quantidade deve ser inteira.');
-      const p = products.get(Number(x.id));
-      // Congela o preço unitário: itens já existentes no pedido mantêm o preço da criação.
-      const unit = frozen.has(p.id) ? frozen.get(p.id).unit_sale : p.sale;
-      total += unit * n;
-      return { id: p.id, code: p.code, name: p.name, qty: n, unit_sale: unit };
-    });
-    const manual = text(input.manual_charge, 40);
-    return this.save('orders', input.name, {
-      items: lines, summary: lines.map((x) => `${x.qty}× ${x.name}`).join(', '),
-      suggested: amount(total), manual_charge: manual,
-      charge: amount(manual ? number(manual, 'Cobrança') : total),
-      payment: pick(PAYMENT_STATUS, input.payment, 'Pendente'),
-    }, input.due, pick(ORDER_STATUS, input.status, 'Aberto'), id);
   }
 
   async saveProject(input, id) {
