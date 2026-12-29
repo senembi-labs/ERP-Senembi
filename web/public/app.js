@@ -2,15 +2,13 @@
 
 const PAGES = [
   ['filaments', 'Filamentos'], ['components', 'Materiais Eletrônicos'], ['products', 'Produtos'],
-  ['orders', 'Pedidos'], ['projects', 'Projetos'], ['vendas', 'Vendas'], ['digital', 'Digital Products'], ['settings', 'Informações adicionais'],
+  ['projects', 'Projetos'], ['vendas', 'Vendas'], ['digital', 'Digital Products'], ['settings', 'Informações adicionais'],
   ['calendar', 'Calendário'], ['pending', 'Tarefas Pendentes'], ['processo', 'Processo de Produtos'],
 ];
 const MATERIALS = ['PLA', 'PETG', 'ABS', 'ASA', 'TPU', 'PA', 'PA-CF', 'Outro'];
 const PRODUCT_TYPES = ['Impresso', 'Eletrônico', 'Mecatrônico'];
-const ORDER_STATUS = ['Aberto', 'Em produção', 'Pronto', 'Entregue', 'Cancelado'];
-const PAYMENT_STATUS = ['Pendente', 'Parcial', 'Pago'];
 const PROJECT_STATUS = ['Planejamento', 'Em desenvolvimento', 'Validação', 'Concluído', 'Cancelado'];
-const OPEN_STATUS = new Set(['A fazer', 'Em andamento', 'Aberto', 'Em produção', 'Pronto']);
+const OPEN_STATUS = new Set(['A fazer', 'Em andamento']);
 const SETTINGS = [['kwh', 'Tarifa de energia (R$/kWh)'], ['printer_w', 'Potência média da impressora (W)'],
   ['profit', 'Lucro padrão (%)'], ['modeling_hour', 'Hora de modelagem padrão (R$/h)'],
   ['electronics_hour', 'Hora eletrônica padrão (R$/h)'], ['technical_hour', 'Hora técnica de projetos (R$/h)']];
@@ -226,38 +224,12 @@ function product(old) {
     field('Estoque (unidades prontas)', input('stock', g('stock', 0), { inputmode: 'numeric' })),
     field('Anúncios do Mercado Livre (MLB…, separados por vírgula)', input('ml_items', (g('ml_items', []) || []).join(', '), { placeholder: 'MLB1234567890' })),
     field('Anúncios da Shopee (número ou link, separados por vírgula)', input('shopee_items', (g('shopee_items', []) || []).join(', '), { placeholder: '23456789012' })),
-    h('p', { class: 'note full' }, 'Cada venda paga de um anúncio vinculado cria um pedido e baixa o estoque. Também vincula sozinho quando o SKU do anúncio é o código do produto (ex.: ' + (old?.code || 'PRD-00001') + ').'),
+    h('p', { class: 'note full' }, 'Cada venda paga de um anúncio vinculado baixa o estoque. Também vincula sozinho quando o SKU do anúncio é o código do produto (ex.: ' + (old?.code || 'PRD-00001') + ').'),
     section('Prévia do orçamento'), quote);
   openDialog('Produto' + (old ? ` · ${old.code}` : ''), body, {
     onSave: () => saveRecord('products', old, collect()),
     onDelete: old && (() => api(`/api/registros/products/${old.id}`, 'DELETE')) });
   draw();
-}
-
-function order(old) {
-  const g = (k, d = '') => (old ? old[k] ?? d : d);
-  const qty = new Map((g('items', [])).map((x) => [x.id, x.qty]));
-  const total = h('p', { class: 'note' });
-  const update = () => {
-    const prices = new Map(state.products.map((p) => [p.id, p.sale]));
-    const frozen = new Map((g('items', [])).map((x) => [x.id, x.unit_sale]));
-    const sum = checkedQty(dlgForm, 'items').reduce((t, x) => t + (frozen.get(x.id) ?? prices.get(x.id) ?? 0) * (Number(String(x.qty).replace(',', '.')) || 0), 0);
-    total.textContent = `Valor sugerido: ${money(sum)}. Itens já existentes no pedido mantêm o preço unitário da criação.`;
-  };
-  openDialog('Pedido' + (old ? ` · ${old.code}` : ''), h('div', { class: 'grid', oninput: update, onchange: update },
-    section('Cliente e entrega'),
-    field('Cliente', input('name', g('name'), { required: true })),
-    field('Entrega', input('due', g('due'), { type: 'date' })),
-    section('Produtos do pedido'),
-    field('Produtos e quantidades', checklist('items', state.products, [], qty), true),
-    total,
-    section('Acompanhamento e cobrança'),
-    field('Status', select('status', ORDER_STATUS, g('status', 'Aberto'))),
-    field('Pagamento', select('payment', PAYMENT_STATUS, g('payment', 'Pendente'))),
-    field('Cobrança manual (R$) · opcional', input('manual_charge', g('manual_charge'), { inputmode: 'decimal' }), true)),
-  { onSave: (f) => saveRecord('orders', old, { ...fd(f), items: checkedQty(dlgForm, 'items') }),
-    onDelete: old && (() => api(`/api/registros/orders/${old.id}`, 'DELETE')) });
-  update();
 }
 
 function project(old) {
@@ -334,12 +306,10 @@ const COLUMNS = {
     ['Qtd/pacote', (r) => r.quantity, 'num'], ['Valor/pacote', (r) => money(r.package_value), 'num'], ['Fornecedor', (r) => r.supplier]],
   products: [['Código', (r) => r.code], ['Produto', (r) => r.name], ['Tipo', (r) => r.type],
     ['Custo', (r) => money(r.cost), 'num'], ['Preço sugerido', (r) => money(r.sale), 'num'], ['Estoque', (r) => r.stock ?? 0, 'num'], ['', (r) => rowMenu(r, [['Duplicar', () => duplicateProduct(r)]]), 'acts-col']],
-  orders: [['OP', (r) => r.code], ['Cliente', (r) => r.name], ['Produtos', (r) => r.summary], ['Entrega', (r) => showDate(r.due)],
-    ['Cobrança', (r) => money(r.charge), 'num'], ['Status', (r) => r.status], ['Pagamento', (r) => r.payment]],
   projects: [['Código', (r) => r.code], ['Projeto', (r) => r.name], ['Cliente', (r) => r.client], ['Prazo', (r) => showDate(r.due)],
     ['Orçamento', (r) => money(r.sale), 'num'], ['Status', (r) => r.status]],
 };
-const EDITORS = { filaments: filament, components: component, products: product, orders: order, projects: project };
+const EDITORS = { filaments: filament, components: component, products: product, projects: project };
 
 // Menu "⋮" de uma linha da tabela: não abre o editor ao clicar.
 function rowMenu(row, actions) {
@@ -473,9 +443,8 @@ async function importFile(file, out) {
 }
 
 function agenda() {
-  const orders = state.orders.filter((r) => r.due).map((r) => ({ date: r.due, source: r.code, description: 'Entrega: ' + r.name, status: r.status }));
   const tasks = state.tasks.filter((t) => t.due).map((t) => ({ date: t.due, source: 'Projeto', description: `${t.project} · ${t.title}`, status: t.status }));
-  return [...orders, ...tasks].sort((a, b) => a.date.localeCompare(b.date));
+  return tasks.sort((a, b) => a.date.localeCompare(b.date));
 }
 
 function calendarPage(main) {
@@ -502,7 +471,7 @@ function calendarPage(main) {
 function pendingPage(main) {
   const rows = agenda().filter((e) => OPEN_STATUS.has(e.status));
   main.append(h('div', { class: 'bar' }, h('h1', {}, 'Tarefas Pendentes')),
-    table([['Prazo', (e) => showDate(e.date)], ['Origem', (e) => e.source], ['Tarefa ou entrega', (e) => e.description], ['Status', (e) => e.status]], rows));
+    table([['Prazo', (e) => showDate(e.date)], ['Origem', (e) => e.source], ['Tarefa', (e) => e.description], ['Status', (e) => e.status]], rows));
 }
 
 // ---------- Processo de Produtos (esteira de 2 produtos por semana; cadência alterada em 20/12/2026) ----------
@@ -634,7 +603,7 @@ async function canalPage(body, k, gear) {
     h('div', { class: 'ml-step' }, ok(st.configurado), h('div', {}, c.app(st))),
     h('div', { class: 'ml-step' }, ok(st.conta && !st.conta.revogada), h('div', {},
       h('strong', {}, 'Conta de vendedor'),
-      st.conta ? h('p', {}, `${c.conta(st.conta)} Vendas a partir de ${new Date(st.conta.desde).toLocaleString('pt-BR')} viram pedido no ERP.`)
+      st.conta ? h('p', {}, `${c.conta(st.conta)} Vendas a partir de ${new Date(st.conta.desde).toLocaleString('pt-BR')} baixam o estoque.`)
         : h('p', { class: 'muted' }, c.entrar),
       h('div', { class: 'bar' },
         st.configurado ? h('a', { class: 'btn' + (st.conta ? '' : ' primary'), href: c.conectar }, st.conta ? 'Conectar de novo' : 'Conectar conta') : null,
@@ -709,7 +678,7 @@ async function sitePage(body, gear) {
 
   const passos = h('div', { class: 'panel' }, h('h2', {}, 'Ligação'),
     h('div', { class: 'ml-step' }, ok(pedidosOk), h('div', {}, h('strong', {}, 'Pedidos (webhooks do WooCommerce)'),
-      h('p', { class: 'muted' }, pedidosOk ? `Recebendo pedidos${st.ultimo_webhook ? ` (último aviso ${new Date(st.ultimo_webhook).toLocaleString('pt-BR')})` : ''}. Pedido pago vira pedido no ERP e baixa o estoque pelo SKU (ex.: PRD-00004-BRA → PRD-00004).`
+      h('p', { class: 'muted' }, pedidosOk ? `Recebendo pedidos${st.ultimo_webhook ? ` (último aviso ${new Date(st.ultimo_webhook).toLocaleString('pt-BR')})` : ''}. Pedido pago baixa o estoque pelo SKU (ex.: PRD-00004-BRA → PRD-00004).`
         : 'WooCommerce → Configurações → Avançado → Webhooks: "Pedido criado" e "Pedido atualizado", API v3, com este endereço e o segredo guardado no ERP.'),
       copiar(st.webhook))),
     h('div', { class: 'ml-step' }, ok(rastreando), h('div', {}, h('strong', {}, 'Visitas, carrinhos e contatos (script no rodapé)'),
@@ -939,7 +908,6 @@ function render() {
 const ICONS = {
   filaments: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.5"/><path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3"/>',
   products: '<path d="M12 3 20 7.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/>',
-  orders: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
   pending: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/>',
   more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
   components: '<rect x="7" y="7" width="10" height="10" rx="1.5"/><path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/>',
@@ -950,8 +918,8 @@ const ICONS = {
   digital: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/>',
   vendas: '<path d="M5 8h14l-1.2 11.2a1.5 1.5 0 0 1-1.5 1.3H7.7a1.5 1.5 0 0 1-1.5-1.3z"/><path d="M9 10V7a3 3 0 0 1 6 0v3"/>',
 };
-const TAB_MAIN = [['filaments', 'Filamentos'], ['products', 'Produtos'], ['orders', 'Pedidos'], ['vendas', 'Vendas']];
-const TAB_MORE = ['digital', 'pending', 'processo', 'components', 'projects', 'calendar', 'settings'];
+const TAB_MAIN = [['filaments', 'Filamentos'], ['products', 'Produtos'], ['vendas', 'Vendas'], ['digital', 'Digital Products']];
+const TAB_MORE = ['pending', 'processo', 'components', 'projects', 'calendar', 'settings'];
 const icon = (k) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = ICONS[k]; return s; };
 
 function renderTabbar() {
