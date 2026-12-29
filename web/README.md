@@ -1,6 +1,6 @@
 # ERP Senembi — versão web (Cloudflare)
 
-Versão do ERP para o navegador, publicada como **Cloudflare Worker** com banco **D1**. Tem as mesmas páginas do app desktop (filamentos, materiais eletrônicos, produtos, pedidos, projetos com Kanban, informações adicionais, calendário e tarefas pendentes) e funciona no computador e no celular.
+Versão do ERP para o navegador, publicada como **Cloudflare Worker** com banco **D1**. Tem as páginas do app desktop (filamentos, materiais eletrônicos, produtos, projetos com Kanban, informações adicionais, calendário e tarefas pendentes) e funciona no computador e no celular.
 
 - `src/core.js`: fórmulas de orçamento e regras de cadastro, portadas de `core.py`/`app.py`. Os cálculos rodam no Worker; o teste `test/core.test.mjs` compara 300 casos com o `core.py`.
 - `src/worker.js`: login (usuário e senha, cookie de sessão de 30 dias) e API `/api/*`.
@@ -104,9 +104,9 @@ Configuração (uma vez):
 
 ## Diferenças em relação ao desktop
 
-- Produto eletrônico e pedido: a quantidade é digitada ao lado de cada item marcado, e não mais numa lista "2,1,4".
+- Não há página Pedidos: as vendas ficam em Vendas. Cada venda paga ainda grava um registro interno (`orders`), usado na baixa e na devolução de estoque e enviado ao desktop pela sincronização. O Calendário e as Tarefas Pendentes mostram só as subtarefas dos projetos.
+- Produto eletrônico: a quantidade é digitada ao lado de cada item marcado, e não mais numa lista "2,1,4".
 - Produto: o formulário mostra uma prévia do orçamento, calculada no servidor, antes de salvar.
-- Pedido: ao editar, os itens que já estavam no pedido mantêm o preço unitário da criação (como descrito no README principal). O desktop recalcula com o preço atual do catálogo ao salvar de novo.
 - Backup em pasta e atualizador do EXE não se aplicam à web.
 
 ## Desenvolvimento local
